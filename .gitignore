@@ -1,0 +1,18 @@
+dist-newstyle/
+*.hi
+*.o
+*.dyn_hi
+*.dyn_o
+.ghc.environment.*
+cabal.project.local
+imp-artefact.zip
+.claude*
+*.DS_Store
+
+# Paper (not included in repo)
+paper/
+
+# Generated visualization outputs
+index.html
+*.dot
+*.svg

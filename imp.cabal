@@ -1,0 +1,99 @@
+cabal-version: 3.0
+name:          imp
+version:       0.1.0.0
+synopsis:      Imprecise probabilistic programming via BDDs
+license:       MIT
+build-type:    Simple
+
+library
+  hs-source-dirs: src
+  exposed-modules:
+    Imp
+    Imp.BDD
+    Imp.BDD.Builder
+    Imp.BDD.Compile
+    Imp.BDD.WMC
+    Imp.ConvexHull
+    Imp.Semiring
+    Imp.DSL
+    Imp.DSL.Grade
+    Imp.Prelude
+    Imp.Inference
+    Imp.Inference.Optimize
+    Imp.Inference.Symbolic
+    Imp.Examples.Basic
+    Imp.Examples.Ellsberg
+    Imp.Examples.IMDP
+    Imp.Examples.Iteration
+    Imp.Examples.Knightian
+    Imp.Examples.MontyHall
+    Imp.Examples.Polytope
+    Imp.Examples.TwoChild
+    Imp.Viz
+  build-depends:
+    base >= 4.16 && < 5,
+    containers >= 0.6,
+    mtl >= 2.3,
+    vector >= 0.13
+  default-language: GHC2021
+  default-extensions:
+    DataKinds
+    DerivingStrategies
+    GADTs
+    TypeFamilies
+  ghc-options: -Wall
+
+executable imp-viz
+  hs-source-dirs: viz
+  main-is: Main.hs
+  build-depends:
+    base,
+    imp,
+    containers
+  default-language: GHC2021
+  ghc-options: -Wall
+
+-- Shared benchmark pipeline (timing, runner, formatting).  Used as an
+-- `other-modules` dependency by each `imp-bench-*` executable below.
+common bench-common
+  hs-source-dirs: bench
+  build-depends:
+    base,
+    imp,
+    containers,
+    time
+  default-language: GHC2021
+  default-extensions:
+    DataKinds
+    TypeFamilies
+  ghc-options: -Wall -O2
+
+executable imp-bench-robot
+  import: bench-common
+  main-is: Robot.hs
+  other-modules: Bench
+
+executable imp-bench-ellsberg
+  import: bench-common
+  main-is: Ellsberg.hs
+  other-modules: Bench
+
+test-suite imp-test
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Spec.hs
+  other-modules:
+    Test.BDD
+    Test.Inference
+    Test.Examples
+    Test.Util
+  build-depends:
+    base,
+    imp,
+    containers,
+    tasty >= 1.4,
+    tasty-hunit >= 0.10
+  default-language: GHC2021
+  default-extensions:
+    DataKinds
+  ghc-options: -Wall
