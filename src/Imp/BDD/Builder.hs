@@ -1,17 +1,19 @@
 module Imp.BDD.Builder
   ( BDDManager(..)
   , BDDM
+    -- Manager operations.
   , runBDDM
   , emptyManager
   , newVar
   , varBDD
+  , lookupNode
+    -- BDD operations.
   , bddNot
   , bddAnd
   , bddOr
-  , bddOrAll
+  , bddAny
   , bddIte
-  , bddCondition
-  , lookupNode
+  , bddRestrict
   ) where
 
 import Control.Monad.State.Strict
@@ -69,17 +71,15 @@ bddOr :: BDD -> BDD -> BDDM BDD
 bddOr a b = bddIte a BDDTrue b
 
 -- | OR together a list of BDDs using a balanced tree fold.
---   A balanced fold avoids the deep left-spine that a right-associated
---   fold would produce, which keeps intermediate BDD sizes smaller.
-bddOrAll :: [BDD] -> BDDM BDD
-bddOrAll []  = return BDDFalse
-bddOrAll [g] = return g
-bddOrAll xs  =
+bddAny :: [BDD] -> BDDM BDD
+bddAny []  = return BDDFalse
+bddAny [g] = return g
+bddAny xs  =
   let n = length xs
       (l, r) = splitAt (n `div` 2) xs
   in do
-    lv <- bddOrAll l
-    rv <- bddOrAll r
+    lv <- bddAny l
+    rv <- bddAny r
     bddOr lv rv
 
 -- | If-then-else: the universal BDD operation.
@@ -103,14 +103,14 @@ bddIteInner :: BDD -> BDD -> BDD -> BDDM BDD
 bddIteInner f g h = do
   topV <- minTopVar [f, g, h]
   lo <- do
-    fl <- restrict f topV False
-    gl <- restrict g topV False
-    hl <- restrict h topV False
+    fl <- bddRestrict f topV False
+    gl <- bddRestrict g topV False
+    hl <- bddRestrict h topV False
     bddIte fl gl hl
   hi <- do
-    fh <- restrict f topV True
-    gh <- restrict g topV True
-    hh <- restrict h topV True
+    fh <- bddRestrict f topV True
+    gh <- bddRestrict g topV True
+    hh <- bddRestrict h topV True
     bddIte fh gh hh
   if lo == hi
     then return lo
@@ -118,12 +118,7 @@ bddIteInner f g h = do
 
 -- | Get the top variable of a BDD, if it is not a constant.
 getTopVar :: BDD -> BDDM (Maybe VarLabel)
-getTopVar BDDTrue    = return Nothing
-getTopVar BDDFalse   = return Nothing
-getTopVar (BDDRef (NodeId n)) = do
-  mgr <- get
-  return $ bddVar <$> IntMap.lookup n (nodeTable mgr)
-getTopVar (BDDComp n) = getTopVar (BDDRef n)
+getTopVar bdd = fmap bddVar <$> lookupNode bdd
 
 -- | Find the minimum (topmost) variable across non-constant BDDs.
 minTopVar :: [BDD] -> BDDM VarLabel
@@ -134,37 +129,31 @@ minTopVar bdds = do
     vs  -> return (minimum vs)
 
 -- | Restrict a BDD by fixing a variable to True or False.
-restrict :: BDD -> VarLabel -> Bool -> BDDM BDD
-restrict BDDTrue  _ _ = return BDDTrue
-restrict BDDFalse _ _ = return BDDFalse
-restrict bdd var val = do
+bddRestrict :: BDD -> VarLabel -> Bool -> BDDM BDD
+bddRestrict BDDTrue  _ _ = return BDDTrue
+bddRestrict BDDFalse _ _ = return BDDFalse
+bddRestrict bdd var val = do
   mnode <- lookupNode bdd
   case mnode of
     Nothing -> return bdd
-    Just (isComp, BDDNode v lo hi)
-      | v == var  -> return $ applyComp isComp (if val then hi else lo)
+    Just (BDDNode v lo hi)
+      | v == var  -> return $ if val then hi else lo
       | v > var   -> return bdd  -- var not in this sub-BDD
       | otherwise -> do
-          lo' <- restrict (applyComp isComp lo) var val
-          hi' <- restrict (applyComp isComp hi) var val
+          lo' <- bddRestrict lo var val
+          hi' <- bddRestrict hi var val
           if lo' == hi'
             then return lo'
             else mkNode (BDDNode v lo' hi')
 
--- | Look up a BDD reference, returning (isComplemented, node).
-lookupNode :: BDD -> BDDM (Maybe (Bool, BDDNode))
-lookupNode BDDTrue             = return Nothing
-lookupNode BDDFalse            = return Nothing
-lookupNode (BDDRef (NodeId n))  = do
-  mgr <- get
-  return $ (,) False <$> IntMap.lookup n (nodeTable mgr)
+-- | Look up a BDD reference.
+lookupNode :: BDD -> BDDM (Maybe BDDNode)
+lookupNode BDDTrue              = return Nothing
+lookupNode BDDFalse             = return Nothing
+lookupNode (BDDRef (NodeId n))  = IntMap.lookup n <$> gets nodeTable
 lookupNode (BDDComp (NodeId n)) = do
-  mgr <- get
-  return $ (,) True <$> IntMap.lookup n (nodeTable mgr)
-
-applyComp :: Bool -> BDD -> BDD
-applyComp False b = b
-applyComp True  b = bddNot b
+  node <- IntMap.lookup n <$> gets nodeTable
+  return $ (\(BDDNode v lo hi) -> BDDNode v (bddNot lo) (bddNot hi)) <$> node
 
 -- | Hash-consed node creation with complemented-edge normalization.
 mkNode :: BDDNode -> BDDM BDD
@@ -190,7 +179,3 @@ normalize node@(BDDNode v lo hi) =
   case lo of
     BDDComp _ -> (BDDNode v (bddNot lo) (bddNot hi), True)
     _         -> (node, False)
-
--- | Condition a BDD by fixing a variable to a value.
-bddCondition :: BDD -> VarLabel -> Bool -> BDDM BDD
-bddCondition = restrict

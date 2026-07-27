@@ -2,7 +2,7 @@
 
 module Imp.Examples.Basic where
 
-import Imp.Prelude as Imp
+import Imp
 
 -- | Fair coin flip.
 fairCoin :: Imp '[] Bool
@@ -27,10 +27,10 @@ coinOr = Imp.do
   Imp.return (a || b)
 
 -- | Three-sided "die" from two flips.
-data Three = Red | Blue | Green
+data Color = Red | Blue | Green
   deriving (Eq, Ord, Show)
 
-threeSided :: Imp '[] Three
+threeSided :: Imp '[] Color
 threeSided = Imp.do
   a <- flip 0.5
   b <- flip 0.5

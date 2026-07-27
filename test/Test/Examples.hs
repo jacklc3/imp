@@ -1,10 +1,11 @@
+-- | Test.Examples: facts about the example programs in Imp.Examples.*
+--   (credal sets, probability/expectation bounds, geometry). Behavior of the inference API and backends themselves is covered by Test.Inference.
 module Test.Examples (tests) where
 
 import Data.List (nub, sort)
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Util (assertApprox, lookupOr0, roundEntry)
-import Imp.ConvexHull (convexHullND)
 import Imp.BDD.Compile (compile, CompileState(..))
 import Imp.Inference
 import Imp.Examples.Basic as Basic
@@ -267,32 +268,32 @@ tests = testGroup "Examples"
     ]
 
   , testGroup "Compositional robot (tag)"
-    [ testCase "robot5: 16 valuations (2^4 Knightian choices)" $ do
-        let verts = credalVertices IMDP.robot5
+    [ testCase "robotTagged2: 16 valuations (2^4 Knightian choices)" $ do
+        let verts = credalVertices IMDP.robotTagged2
         length verts @?= 16
 
-    , testCase "robot5: all probabilities sum to 1" $ do
-        let verts = credalVertices IMDP.robot5
+    , testCase "robotTagged2: all probabilities sum to 1" $ do
+        let verts = credalVertices IMDP.robotTagged2
         mapM_ (\dist -> do
           let s = sum [p | (_, p) <- dist]
           assertApprox "sum" 1.0 s
           ) verts
 
-    , testCase "robot5: P(reach goal) bounds via intervalProbability" $ do
-        let (lo, hi) = intervalProbability IMDP.robot5 (== K.B)
+    , testCase "robotTagged2: P(reach goal) bounds via intervalProbability" $ do
+        let (lo, hi) = intervalProbability IMDP.robotTagged2 (== K.B)
         lo >= 0.0 @? "lower >= 0"
         hi <= 1.0 @? "upper <= 1"
         lo < hi   @? "nontrivial bounds"
 
-    , testCase "robot5: P(reach goal) exact matches enumeration" $ do
-        let (lo1, hi1) = intervalProbability IMDP.robot5 (== K.B)
-            (lo2, hi2) = intervalProbability IMDP.robot5 (== K.B)
+    , testCase "robotTagged2: enumeration matches symbolic backend" $ do
+        let (lo1, hi1) = intervalProbability IMDP.robotTagged2 (== K.B)
+            (lo2, hi2) = intervalProbabilitySymbolic IMDP.robotTagged2 (== K.B)
         assertApprox "lower" lo1 lo2
         assertApprox "upper" hi1 hi2
 
-    , testCase "robot5: tagged names are distinct from untagged" $ do
+    , testCase "robotTagged2: tagged names are distinct from untagged" $ do
         -- Verify the compiler sees 4 Knightian variables with tagged names
-        let (_, st) = compile IMDP.robot5
+        let (_, st) = compile IMDP.robotTagged2
             names = map fst (csKnightVars st)
         length names @?= 4
         elem "move1.d1" names @? "has move1.d1"
@@ -300,116 +301,14 @@ tests = testGroup "Examples"
         elem "move2.d1" names @? "has move2.d1"
         elem "move2.d2" names @? "has move2.d2"
 
-    , testCase "robot5: robot starts at P1 (not P0)" $ do
-        -- robot5 starts at P1, so P(stay at P0=R) should be possible
+    , testCase "robotTagged2: robot starts at P1 (not P0)" $ do
+        -- robotTagged2 starts at P1, so P(stay at P0=R) should be possible
         -- (can go backwards) but P(at goal=B) should also be possible
-        let (_loR, hiR) = intervalProbability IMDP.robot5 (== K.R)
-            (_loB, hiB) = intervalProbability IMDP.robot5 (== K.B)
+        let (_loR, hiR) = intervalProbability IMDP.robotTagged2 (== K.R)
+            (_loB, hiB) = intervalProbability IMDP.robotTagged2 (== K.B)
         -- Starting at P1, can go backwards to P0 so R is reachable
         hiR > 0.0 @? "can reach P0 (backwards)"
         -- Starting at P1, can go forwards to P2 so B is reachable
         hiB > 0.0 @? "can reach P2 (forwards)"
     ]
-
-  , testGroup "Convex hull"
-    [ testCase "dependent: hull = 2 vertices (line segment)" $ do
-        let hull = credalHull K.dependent
-        length hull @?= 2
-
-    , testCase "independent: hull = 4 vertices (parallelogram)" $ do
-        let hull = credalHull K.independent
-        length hull @?= 4
-
-    , testCase "robot2: hull = 3 vertices (triangle, collapse from 4)" $ do
-        -- 4 valuations but 2 are identical (symmetric), leaving 3 distinct
-        -- All 3 distinct points are on the hull boundary
-        let hull = credalHull IMDP.robot2
-        length hull @?= 3
-
-    , testCase "polytope: hull = 4 vertices" $ do
-        let hull = credalHull P.polytope
-        length hull @?= 4
-
-    , testCase "robot5: hull is strictly smaller than 16 valuations" $ do
-        let hull = credalHull IMDP.robot5
-            allVerts = credalVertices IMDP.robot5
-        length hull < length allVerts @?
-          ("hull " ++ show (length hull) ++ " should be < " ++ show (length allVerts))
-
-    , testCase "hull vertices are subset of credalVertices" $ do
-        let hull = credalHull K.independent
-            allVerts = credalVertices K.independent
-            roundDist = sort . map roundEntry
-            allRounded = map roundDist allVerts
-        mapM_ (\hv ->
-          elem (roundDist hv) allRounded @?
-            "hull vertex should be in credalVertices"
-          ) hull
-
-    , testCase "hull probabilities sum to 1" $ do
-        let hull = credalHull IMDP.robot5
-        mapM_ (\dist -> do
-          let s = sum [p | (_, p) <- dist]
-          assertApprox "sum" 1.0 s
-          ) hull
-
-    , testCase "hull is in counterclockwise order" $ do
-        -- For a polygon with ≥ 3 points, consecutive edges should all
-        -- turn left (positive cross product)
-        let hull = credalHull P.polytope
-            pts = [(lookupOr0 K.R d, lookupOr0 K.G d) | d <- hull]
-            n = length pts
-            -- Cross product of consecutive edge vectors
-            crosses = [ crossProd (pts !! i)
-                                  (pts !! ((i + 1) `mod` n))
-                                  (pts !! ((i + 2) `mod` n))
-                      | i <- [0 .. n - 1] ]
-        length hull >= 3 @? "need at least 3 hull points for CCW test"
-        all (> -1e-10) crosses @?
-          ("all turns should be left (CCW), got crosses: " ++ show crosses)
-
-    , testCase "boolInterval: hull = 2 vertices (1D, general path)" $ do
-        -- Bool has 2 return values → goes through N-D general path
-        let hull = credalHull P.boolInterval
-        length hull @?= 2
-
-    , testCase "convexHullND: triangle with interior point" $ do
-        -- Three vertices of a triangle plus a point inside
-        let pts = [[0, 0], [1, 0], [0, 1], [0.25, 0.25]]
-        let hull = convexHullND pts
-        length hull @?= 3
-        -- Interior point should be excluded
-        all (\h -> h /= [0.25, 0.25]) hull @?
-          "interior point should not be in hull"
-
-    , testCase "convexHullND: 3D simplex vertices" $ do
-        -- 4 vertices of a tetrahedron: no interior points
-        let pts = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]]
-        let hull = convexHullND pts
-        length hull @?= 4
-
-    , testCase "convexHullND: 3D with interior point" $ do
-        -- 4 vertices of a tetrahedron + centroid
-        let pts = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0],
-                   [0.25, 0.25, 0.25]]
-        let hull = convexHullND pts
-        length hull @?= 4
-
-    , testCase "convexHullND: collinear points" $ do
-        -- Points on a line: only endpoints are vertices
-        let pts = [[0, 0], [1, 1], [0.5, 0.5], [0.25, 0.25]]
-        let hull = convexHullND pts
-        length hull @?= 2
-
-    , testCase "convexHullND agrees with 2D hull on independent" $ do
-        -- Both algorithms should identify the same hull vertices
-        let allVerts = credalVertices K.independent
-            vecs = [map snd d | d <- allVerts]
-            hullND = convexHullND vecs
-        length hullND @?= 4  -- same as convexHull2D result
-    ]
   ]
-
-crossProd :: (Double, Double) -> (Double, Double) -> (Double, Double) -> Double
-crossProd (ax, ay) (bx, by) (cx, cy) =
-  (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)

@@ -2,7 +2,7 @@
 
 module Imp.Examples.TwoChild where
 
-import Imp.Prelude as Imp
+import Imp
 
 -- | Imprecise variant of the classical two-child problem.
 --

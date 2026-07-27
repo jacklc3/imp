@@ -7,13 +7,14 @@ import qualified Data.Map.Strict as Map
 import Imp.BDD.Builder (runBDDM, bddOrAll)
 import Imp.DSL (Imp)
 import Imp.BDD.Compile (compile, CompileState(..))
+import Imp.BDD.WMC (weightVars)
 import Imp.Inference (credalVertices, intervalProbability, intervalExpectation)
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
 import Imp.Examples.Iteration as Iter
 import Imp.Examples.Knightian as K
 import Imp.Examples.Polytope as P
-import Imp.Viz
+import Viz
 
 main :: IO ()
 main = do
@@ -21,27 +22,13 @@ main = do
       verts1c = credalVertices K.independent
       vertsPoly = credalVertices P.polytope
 
-      toBary :: [(K.Three, Double)] -> (Double, Double, Double)
-      toBary dist =
-        let r = lkup K.R dist
-            g = lkup K.G dist
-            b = lkup K.B dist
-        in (r, g, b)
-
-      toBaryBall :: [(E.Ball, Double)] -> (Double, Double, Double)
-      toBaryBall dist =
-        let r = lkup E.Red dist
-            b = lkup E.Black dist
-            y = lkup E.Yellow dist
-        in (r, b, y)
-
       ---------------------------------------------------------------
       -- Simplex 1: Original examples (dependent, independent, polytope)
       ---------------------------------------------------------------
       simplex1 = simplexSVG ("R", "G", "B")
-        [ CredalLayer "polytope (interval)" "#2E7D32" (map toBary vertsPoly)
-        , CredalLayer "independent (quadrilateral)" "#1565C0" (map toBary verts1c)
-        , CredalLayer "dependent (line segment)"  "#C62828" (map toBary verts1b)
+        [ CredalLayer "polytope (interval)" "#2E7D32" (map (toBary3 (K.R, K.G, K.B)) vertsPoly)
+        , CredalLayer "independent (quadrilateral)" "#1565C0" (map (toBary3 (K.R, K.G, K.B)) verts1c)
+        , CredalLayer "dependent (line segment)"  "#C62828" (map (toBary3 (K.R, K.G, K.B)) verts1b)
         ]
 
       -- Expectations demo
@@ -56,9 +43,9 @@ main = do
       vertsW3 = credalVertices Iter.walk3
 
       simplex2 = simplexSVG ("0 (R)", "1 (G)", "\x2265 2 (B)")
-        [ CredalLayer ("walk3: 8\x2192" ++ show (nDistinct vertsW3) ++ " distinct") "#6A1B9A" (map toBary vertsW3)
-        , CredalLayer ("walk2: 4\x2192" ++ show (nDistinct vertsW2) ++ " distinct") "#1565C0" (map toBary vertsW2)
-        , CredalLayer ("walk1: 2\x21922 distinct") "#C62828" (map toBary vertsW1)
+        [ CredalLayer ("walk3: 8\x2192" ++ show (nDistinct vertsW3) ++ " distinct") "#6A1B9A" (map (toBary3 (K.R, K.G, K.B)) vertsW3)
+        , CredalLayer ("walk2: 4\x2192" ++ show (nDistinct vertsW2) ++ " distinct") "#1565C0" (map (toBary3 (K.R, K.G, K.B)) vertsW2)
+        , CredalLayer ("walk1: 2\x21922 distinct") "#C62828" (map (toBary3 (K.R, K.G, K.B)) vertsW1)
         ]
 
       ---------------------------------------------------------------
@@ -68,7 +55,7 @@ main = do
       simplex3 = simplexSVG ("0 (R)", "1 (G)", "\x2265 2 (B)")
         [ CredalLayer ("walk3Asym: " ++ show (length vertsW3A) ++ " vertices, "
                         ++ show (nDistinct vertsW3A) ++ " distinct")
-                      "#E65100" (map toBary vertsW3A)
+                      "#E65100" (map (toBary3 (K.R, K.G, K.B)) vertsW3A)
         ]
 
       ---------------------------------------------------------------
@@ -76,7 +63,7 @@ main = do
       ---------------------------------------------------------------
       vertsEll = credalVertices E.ellsberg
       simplex4 = simplexSVG ("Red", "Black", "Yellow")
-        [ CredalLayer "ellsberg (line segment)" "#1565C0" (map toBaryBall vertsEll)
+        [ CredalLayer "ellsberg (line segment)" "#1565C0" (map (toBary3 (E.Red, E.Black, E.Yellow)) vertsEll)
         ]
 
       ---------------------------------------------------------------
@@ -85,8 +72,8 @@ main = do
       vertsR2 = credalVertices IMDP.robot2
       vertsR3 = credalVertices IMDP.robot3
       simplex5 = simplexSVG ("Start (0)", "Mid (1)", "Goal (2)")
-        [ CredalLayer ("robot3: " ++ show (nDistinct vertsR3) ++ " distinct") "#2E7D32" (map toBary vertsR3)
-        , CredalLayer ("robot2: " ++ show (nDistinct vertsR2) ++ " distinct") "#C62828" (map toBary vertsR2)
+        [ CredalLayer ("robot3: " ++ show (nDistinct vertsR3) ++ " distinct") "#2E7D32" (map (toBary3 (K.R, K.G, K.B)) vertsR3)
+        , CredalLayer ("robot2: " ++ show (nDistinct vertsR2) ++ " distinct") "#C62828" (map (toBary3 (K.R, K.G, K.B)) vertsR2)
         ]
 
       ---------------------------------------------------------------
@@ -110,15 +97,15 @@ main = do
         [ VizEntry
             "dependent — 1 Knightian choice (line segment)"
             src1b
-            (mkBddSvg K.dependent)
+            (mkBddSVG K.dependent)
         , VizEntry
             "independent — 2 Knightian choices (quadrilateral)"
             src1c
-            (mkBddSvg K.independent)
+            (mkBddSVG K.independent)
         , VizEntry
             "polytope — composed intervals"
             (srcPoly ++ expectNote eLo eHi)
-            (mkBddSvg P.polytope)
+            (mkBddSVG P.polytope)
         ]
         [ iterSection simplex2 simplex3
         , ellsbergSection simplex4 (loR,hiR) (loB,hiB) (loRY,hiRY) (loBY,hiBY)
@@ -180,10 +167,10 @@ ellsbergSection simplexSvg (loR,hiR) (loB,hiB) (loRY,hiRY) (loBY,hiBY) = unlines
   , "    People prefer gambles with <em>precise</em> expectations (ambiguity aversion).</p>"
   , "  <table class=\"api\">"
   , "    <tr><th>Gamble</th><th>Bet on</th><th>E[win]</th><th>Precise?</th></tr>"
-  , "    <tr><td>I</td><td>Red</td><td>[" ++ showR loR ++ ", " ++ showR hiR ++ "]</td><td><strong>Yes</strong></td></tr>"
-  , "    <tr><td>II</td><td>Black</td><td>[" ++ showR loB ++ ", " ++ showR hiB ++ "]</td><td>No</td></tr>"
-  , "    <tr><td>III</td><td>Red &or; Yellow</td><td>[" ++ showR loRY ++ ", " ++ showR hiRY ++ "]</td><td>No</td></tr>"
-  , "    <tr><td>IV</td><td>Black &or; Yellow</td><td>[" ++ showR loBY ++ ", " ++ showR hiBY ++ "]</td><td><strong>Yes</strong></td></tr>"
+  , "    <tr><td>I</td><td>Red</td><td>[" ++ showRound3 loR ++ ", " ++ showRound3 hiR ++ "]</td><td><strong>Yes</strong></td></tr>"
+  , "    <tr><td>II</td><td>Black</td><td>[" ++ showRound3 loB ++ ", " ++ showRound3 hiB ++ "]</td><td>No</td></tr>"
+  , "    <tr><td>III</td><td>Red &or; Yellow</td><td>[" ++ showRound3 loRY ++ ", " ++ showRound3 hiRY ++ "]</td><td>No</td></tr>"
+  , "    <tr><td>IV</td><td>Black &or; Yellow</td><td>[" ++ showRound3 loBY ++ ", " ++ showRound3 hiBY ++ "]</td><td><strong>Yes</strong></td></tr>"
   , "  </table>"
   , "  <p class=\"legend\">Preferring I over II <em>and</em> IV over III is inconsistent"
   , "    with any single prior, but consistent with the credal set.</p>"
@@ -208,8 +195,8 @@ imdpSection simplexSvg (lo2,hi2) (lo3,hi3) = unlines
   , "  <p class=\"legend\">Lower/upper probability of reaching the goal (position 2).</p>"
   , "  <table class=\"api\">"
   , "    <tr><th>Steps</th><th>P(reach goal)</th><th>Knightian choices</th></tr>"
-  , "    <tr><td>2</td><td>[" ++ showR lo2 ++ ", " ++ showR hi2 ++ "]</td><td>t\x2081, t\x2082</td></tr>"
-  , "    <tr><td>3</td><td>[" ++ showR lo3 ++ ", " ++ showR hi3 ++ "]</td><td>t\x2081, t\x2082, t\x2083</td></tr>"
+  , "    <tr><td>2</td><td>[" ++ showRound3 lo2 ++ ", " ++ showRound3 hi2 ++ "]</td><td>t\x2081, t\x2082</td></tr>"
+  , "    <tr><td>3</td><td>[" ++ showRound3 lo3 ++ ", " ++ showRound3 hi3 ++ "]</td><td>t\x2081, t\x2082, t\x2083</td></tr>"
   , "  </table>"
   , "  <p class=\"legend\">Symmetric intervals cause vertex collapse:"
   , "    with identical step intervals, (hi,lo) and (lo,hi) give the same distribution.</p>"
@@ -221,7 +208,7 @@ expectNote :: Double -> Double -> String
 expectNote lo hi =
   "\n" ++ cm "-- Lower/upper expectation of" ++ "\n"
   ++ cm ("-- f(R)=1, f(G)=0.5, f(B)=0:") ++ "\n"
-  ++ cm ("-- E[f] \x2208 [" ++ showR lo ++ ", " ++ showR hi ++ "]")
+  ++ cm ("-- E[f] \x2208 [" ++ showRound3 lo ++ ", " ++ showRound3 hi ++ "]")
 
 apiSection :: String
 apiSection = unlines
@@ -278,19 +265,19 @@ apiRow name sig desc =
   ++ "<td><code>" ++ sig ++ "</code></td>"
   ++ "<td>" ++ desc ++ "</td></tr>"
 
-showR :: Double -> String
-showR x = show (fromIntegral (round (x * 1000) :: Int) / 1000 :: Double)
+showRound3 :: Double -> String
+showRound3 x = show (fromIntegral (round (x * 1000) :: Int) / 1000 :: Double)
 
 -- | Compile, OR guards per value, render as SVG.
-mkBddSvg :: (Ord a, Show a) => Imp g a -> String
-mkBddSvg prog =
+mkBddSVG :: (Ord a, Show a) => Imp g a -> String
+mkBddSVG prog =
   let (worlds, st) = compile prog
       mgr0 = csMgr st
       names = Map.fromList
                 [ (vl, name) | (name, vl) <- csKnightVars st ]
               `Map.union`
               Map.fromList
-                [ (vl, "flip") | vl <- csProbVars st ]
+                [ (vl, "flip") | vl <- weightVars (csProbWeights st) ]
       groups = Map.fromListWith (++) [(v, [g]) | (v, g) <- worlds]
       (eventBDDs, mgr') = runBDDM
         (mapM (\(v, gs) -> do
@@ -300,8 +287,13 @@ mkBddSvg prog =
         mgr0
   in bddSVG mgr' names eventBDDs
 
-lkup :: Eq a => a -> [(a, Double)] -> Double
-lkup k = fromMaybe 0.0 . lookup k
+lookupOr0 :: Eq a => a -> [(a, Double)] -> Double
+lookupOr0 k = fromMaybe 0.0 . lookup k
+
+-- | Project a distribution onto barycentric coordinates for the
+--   three given outcomes (missing outcomes get probability 0).
+toBary3 :: Eq a => (a, a, a) -> [(a, Double)] -> (Double, Double, Double)
+toBary3 (k1, k2, k3) dist = (lookupOr0 k1 dist, lookupOr0 k2 dist, lookupOr0 k3 dist)
 
 -- | Number of distinct distributions (compared by their shown form).
 nDistinct :: Show a => [a] -> Int
@@ -324,6 +316,7 @@ cm  = spanC "cm"
 spanC :: String -> String -> String
 spanC cls s = "<span class=\"" ++ cls ++ "\">" ++ s ++ "</span>"
 
+-- NOTE: keep these snippets in sync with the definitions in Imp.Examples.*
 src1b :: String
 src1b = unlines
   [ cm "-- Figure 1(b): one Knightian choice, one Bernoulli"
@@ -367,8 +360,7 @@ srcWalk = unlines
   , cm "-- intervalMap lo hi = mapName (interval lo hi)"
   , ty "walk3" ++ " " ++ op "::" ++ " " ++ ty "Imp" ++ " '[" ++ str "\"s1\"" ++ "," ++ str "\"s2\"" ++ "," ++ str "\"s3\"" ++ "] " ++ ty "Three"
   , ty "walk3" ++ " " ++ op "=" ++ " Imp." ++ kw "do"
-  , "  steps " ++ op "&lt;-" ++ " mapName " ++ str "@'[\"s1\",\"s2\",\"s3\"]"
-  , "             (interval " ++ num "0.3" ++ " " ++ num "0.7" ++ ")"
+  , "  steps " ++ op "&lt;-" ++ " intervalMap " ++ str "@'[\"s1\",\"s2\",\"s3\"]" ++ " " ++ num "0.3" ++ " " ++ num "0.7"
   , "  Imp.return (countToThree steps)"
   ]
 

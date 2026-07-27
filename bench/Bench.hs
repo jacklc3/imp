@@ -32,10 +32,10 @@ data BenchCase where
   BenchCase :: Ord a => Int -> Imp g a -> (a -> Bool) -> BenchCase
 
 -- | Median timing across the three inference methods, in seconds.
---   'brExact' is @NaN@ when exact enumeration was skipped (see 'bcMaxExactN').
+--   'brExact' is 'Nothing' when exact enumeration was skipped (see 'bcMaxExactN').
 data BenchResult = BenchResult
   { brN      :: Int
-  , brExact  :: Double
+  , brExact  :: Maybe Double
   , brApprox :: Double
   , brGrad   :: Double
   }
@@ -82,13 +82,13 @@ runBench cfg (BenchCase n prog predicate) = do
       steps     = bcGradSteps cfg
       lr        = bcGradLR cfg
   tExact  <- if skipExact
-               then return (0/0)
-               else timeFresh cfg (\() -> intervalProbability prog predicate)
+               then return Nothing
+               else Just <$> timeFresh cfg (\() -> intervalProbability prog predicate)
   tApprox <- timeFresh cfg (\() -> intervalProbabilityApprox prog predicate)
   tGrad   <- timeFresh cfg $ \() ->
     if bcGradBounds cfg
       then gradientBounds steps lr prog predicate
-      else let (_, v) = credalOptimizeProbability steps lr prog predicate
+      else let (_, v) = credalOptimizeProbability prog predicate steps lr
            in (v, v)
   return (BenchResult n tExact tApprox tGrad)
 
@@ -96,8 +96,8 @@ runBench cfg (BenchCase n prog predicate) = do
 --   returning @(lower, upper)@.
 gradientBounds :: Ord a => Int -> Double -> Imp g a -> (a -> Bool) -> (Double, Double)
 gradientBounds nSteps lr prog predicate =
-  let (_, pMax) = credalOptimizeProbability nSteps   lr  prog predicate
-      (_, pMin) = credalOptimizeProbability nSteps (-lr) prog predicate
+  let (_, pMax) = credalOptimizeProbability prog predicate nSteps   lr
+      (_, pMin) = credalOptimizeProbability prog predicate nSteps (-lr)
   in (pMin, pMax)
 
 -- ---------------------------------------------------------------------------
@@ -144,9 +144,7 @@ csvHeader = "N,method,time_s"
 emitCsvRow :: BenchResult -> IO ()
 emitCsvRow r = do
   let n = brN r
-  putStrLn (show n ++ ",exact,"    ++ showD (brExact  r))
-  putStrLn (show n ++ ",interval," ++ showD (brApprox r))
-  putStrLn (show n ++ ",gradient," ++ showD (brGrad   r))
+  putStrLn (show n ++ ",exact,"    ++ maybe "NaN" show (brExact r))
+  putStrLn (show n ++ ",interval," ++ show (brApprox r))
+  putStrLn (show n ++ ",gradient," ++ show (brGrad r))
   hFlush stdout
-  where
-    showD x = if isNaN x then "NaN" else show x

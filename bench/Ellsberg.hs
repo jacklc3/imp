@@ -7,7 +7,7 @@
 -- | n-way Ellsberg stick-break-chain benchmark.
 module Main where
 
-import qualified Imp.Prelude as Imp
+import qualified Imp
 import Imp.DSL (Imp, knight, IfThenElse(..))
 import Imp.DSL.Grade (GenNames, Merge)
 

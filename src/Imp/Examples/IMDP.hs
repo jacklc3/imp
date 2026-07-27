@@ -2,7 +2,7 @@
 
 module Imp.Examples.IMDP where
 
-import Imp.Prelude as Imp
+import Imp
 
 import Imp.Examples.Knightian (Three(..))
 
@@ -105,8 +105,8 @@ robotDynamics = Imp.do
 --   @move1.d1@, @move1.d2@, @move2.d1@, @move2.d2@.
 --
 --   2^4 = 16 valuations.
-robot5 :: Imp '["move1.d1", "move1.d2", "move2.d1", "move2.d2"] Three
-robot5 = Imp.do
+robotTagged2 :: Imp '["move1.d1", "move1.d2", "move2.d1", "move2.d2"] Three
+robotTagged2 = Imp.do
   move1 <- tag @"move1" robotDynamics
   let pos1 = step3 P1 move1
   move2 <- tag @"move2" robotDynamics

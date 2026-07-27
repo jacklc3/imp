@@ -2,7 +2,7 @@
 
 module Imp.Examples.Iteration where
 
-import Imp.Prelude as Imp
+import Imp
 
 import Imp.Examples.Knightian (Three(..))
 
@@ -59,6 +59,4 @@ walk3Asym = Imp.do
   s1 <- interval @"s1" 0.1 0.9
   s2 <- interval @"s2" 0.3 0.7
   s3 <- interval @"s3" 0.45 0.55
-  let pos = (if s1 then 1 else 0) + (if s2 then 1 else 0)
-            + (if s3 then 1 else 0) :: Int
-  Imp.return $ case pos of { 0 -> R; 1 -> G; _ -> B }
+  Imp.return (countToThree [s1, s2, s3])

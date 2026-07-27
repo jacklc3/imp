@@ -2,7 +2,7 @@
 {-# LANGUAGE RebindableSyntax #-}
 module Imp.Examples.Ellsberg where
 
-import Imp.Prelude as Imp
+import Imp
 
 data Ball = Red | Black | Yellow
   deriving (Eq, Ord, Show)

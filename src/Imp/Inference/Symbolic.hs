@@ -25,11 +25,9 @@ module Imp.Inference.Symbolic
   ) where
 
 import Data.Bits (testBit, clearBit)
-import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map.Strict as Map
 
-import Imp.BDD
-import Imp.BDD.Compile (CompileState(..), compile)
+import Imp.BDD.Compile (Compiled(..), compileFor, chunksOf, buildWeights)
 import Imp.BDD.WMC
 import Imp.DSL (Imp)
 import Imp.Semiring
@@ -38,48 +36,32 @@ import Imp.Semiring
 -- Symbolic WMC: one pass to per-value polynomials
 -- ---------------------------------------------------------------------------
 
--- | Build 'WMCParams' with 'PolyS' weights.  Probabilistic variables get
+-- | Build 'WMCWeights' with 'PolyS' weights.  Probabilistic variables get
 --   constant polynomials (their fixed Bernoulli weights); Knightian variable
 --   @i@ gets @(1 - p_i, p_i)@, introducing parameter @i@.  Mirrors
 --   'Imp.Inference.Optimize'\'s @buildDualWeights@ — the dual-number
 --   gradient is the degree-≤1 truncation of this polynomial.
-buildPolyWeights :: CompileState -> [VarLabel] -> WMCParams PolyS
-buildPolyWeights st knightLabels =
-  let realW = wmcWeights (csWeights st)
-      probPart = foldl' (\wp vl ->
-        case IntMap.lookup (varLabelId vl) realW of
-          Just (RealS wLo, RealS wHi) ->
-            setWeight vl (polyConst wLo, polyConst wHi) wp
-          _ -> wp
-        ) emptyParams (csProbVars st)
-  in foldl' (\wp (i, vl) ->
-        setWeight vl (polyComplement i, polyVar i) wp
-     ) probPart (zip [0 ..] knightLabels)
+buildPolyWeights :: Compiled a -> WMCWeights PolyS
+buildPolyWeights = buildWeights
+  (\(RealS wLo, RealS wHi) -> (polyConst wLo, polyConst wHi))
+  (\i -> (polyComplement i, polyVar i))
 
 -- | Compile a program to per-value polynomials @f_v(p)@, the total-mass
 --   polynomial @Z(p) = Σ_v f_v@, and the number of Knightian parameters.
 compilePolys :: Ord a => Imp g a -> ([(a, PolyS)], PolyS, Int)
 compilePolys prog =
-  let (worlds, st) = compile prog
-      mgr          = csMgr st
-      -- Knightian variables in creation order (csKnightVars is reversed).
-      knightLabels = map snd (reverse (csKnightVars st))
-      nK           = length knightLabels
-      polyW        = buildPolyWeights st knightLabels
+  let c         = compileFor prog
+      nK        = length (cKnightVars c)
+      polyW     = buildPolyWeights c
       -- Group guards by return value, WMC them all under a shared memo,
       -- then sum the per-guard polynomials back per value.
-      byVal        = Map.toList (Map.fromListWith (++) [(v, [g]) | (v, g) <- worlds])
-      allGuards    = concatMap snd byVal
-      polys        = wmcBatch mgr polyW allGuards
-      grouped      = chunksOf (map (length . snd) byVal) polys
-      perVal       = zipWith (\(v, _) ps -> (v, sumPolys ps)) byVal grouped
-      total        = sumPolys (map snd perVal)
+      byVal     = Map.toList (cWorldsByVal c)
+      allGuards = concatMap snd byVal
+      polys     = wmcBatch (cMgr c) polyW allGuards
+      grouped   = chunksOf (map (length . snd) byVal) polys
+      perVal    = zipWith (\(v, _) ps -> (v, sumPolys ps)) byVal grouped
+      total     = sumPolys (map snd perVal)
   in (perVal, total, nK)
-
--- | Split a flat list back into chunks of the given sizes.
-chunksOf :: [Int] -> [a] -> [[a]]
-chunksOf []     _  = []
-chunksOf (n:ns) xs = let (h, t) = splitAt n xs in h : chunksOf ns t
 
 sumPolys :: [PolyS] -> PolyS
 sumPolys = foldl' (.+.) zero
@@ -129,7 +111,7 @@ optimizeRatio nK num den =
       -- min N/Z = -(max (-N)/Z)
       loV  = negate (bnbMax free (negatePoly num) den (-1 / 0))
   in if isInfinite hiV
-       then error "optimizeRatio: no feasible valuation (credal set is empty)"
+       then error "Imp.Inference.Symbolic: credal set is empty (no feasible Knightian valuation)"
        else (loV, hiV)
 
 -- | Maximize @N/Z@ over the corners reachable by fixing the remaining free

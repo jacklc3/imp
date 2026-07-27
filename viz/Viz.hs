@@ -1,4 +1,4 @@
-module Imp.Viz
+module Viz
   ( -- * Simplex visualization
     CredalLayer(..)
   , simplexSVG
@@ -9,13 +9,15 @@ module Imp.Viz
   , htmlPage
   ) where
 
-import Data.List (nub, sortBy, sort)
-import Data.Ord (comparing)
+import Data.List (sort)
 import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map.Strict as Map
+import qualified Data.Set as Set
 
 import Imp.BDD (BDD(..), BDDNode(..), VarLabel(..), NodeId(..))
 import Imp.BDD.Builder (BDDManager(..))
+import Imp.ConvexHull (convexHull2D)
+import Viz.ConvexHull
 
 -- | Look up a node by 'NodeId' in the manager's 'nodeTable' ('IntMap').
 lookupNodeTable :: NodeId -> BDDManager -> Maybe BDDNode
@@ -50,11 +52,11 @@ simplexSVG (label1, label2, label3) layers = unlines $
   -- credal-set layers (first in list drawn first = behind)
   concatMap drawLayer layers ++
   -- vertex labels
-  [ "  <text x=\"" ++ s (fst v1 - 5) ++ "\" y=\"" ++ s (snd v1 + 22)
+  [ "  <text x=\"" ++ showCoord (fst v1 - 5) ++ "\" y=\"" ++ showCoord (snd v1 + 22)
     ++ "\" text-anchor=\"middle\" class=\"vtx\">" ++ label1 ++ "</text>"
-  , "  <text x=\"" ++ s (fst v2 + 5) ++ "\" y=\"" ++ s (snd v2 + 22)
+  , "  <text x=\"" ++ showCoord (fst v2 + 5) ++ "\" y=\"" ++ showCoord (snd v2 + 22)
     ++ "\" text-anchor=\"middle\" class=\"vtx\">" ++ label2 ++ "</text>"
-  , "  <text x=\"" ++ s (fst v3) ++ "\" y=\"" ++ s (snd v3 - 10)
+  , "  <text x=\"" ++ showCoord (fst v3) ++ "\" y=\"" ++ showCoord (snd v3 - 10)
     ++ "\" text-anchor=\"middle\" class=\"vtx\">" ++ label3 ++ "</text>"
   ] ++
   -- legend
@@ -78,11 +80,9 @@ simplexSVG (label1, label2, label3) layers = unlines $
     v2 = (cx + side / 2, base)   -- bottom-right
     v3 = (cx,            top')   -- top
 
-    s = shRd
-
-    triPts = s (fst v1) ++ "," ++ s (snd v1) ++ " "
-          ++ s (fst v2) ++ "," ++ s (snd v2) ++ " "
-          ++ s (fst v3) ++ "," ++ s (snd v3)
+    triPts = showCoord (fst v1) ++ "," ++ showCoord (snd v1) ++ " "
+          ++ showCoord (fst v2) ++ "," ++ showCoord (snd v2) ++ " "
+          ++ showCoord (fst v3) ++ "," ++ showCoord (snd v3)
 
     bary (p1, p2, p3) =
       ( p1 * fst v1 + p2 * fst v2 + p3 * fst v3
@@ -97,18 +97,18 @@ simplexSVG (label1, label2, label3) layers = unlines $
     gridLine t (ax,ay) (bx,by) (ex,ey) =
       let x1 = t*ax + (1-t)*bx; y1 = t*ay + (1-t)*by
           x2 = t*ax + (1-t)*ex; y2 = t*ay + (1-t)*ey
-      in "  <line x1=\"" ++ s x1 ++ "\" y1=\"" ++ s y1
-         ++ "\" x2=\"" ++ s x2 ++ "\" y2=\"" ++ s y2
+      in "  <line x1=\"" ++ showCoord x1 ++ "\" y1=\"" ++ showCoord y1
+         ++ "\" x2=\"" ++ showCoord x2 ++ "\" y2=\"" ++ showCoord y2
          ++ "\" stroke=\"#ddd\" stroke-width=\"0.5\"/>"
 
     drawLayer (CredalLayer _ color pts) =
-      let xys    = map bary pts
-          sorted = convexSort xys
-          polyPts = unwords [s x ++ "," ++ s y | (x,y) <- sorted]
+      let xys     = map bary pts
+          outline = convexHull2D xys
+          polyPts = unwords [showCoord x ++ "," ++ showCoord y | (x,y) <- outline]
       in [ "  <polygon points=\"" ++ polyPts ++ "\""
            ++ " fill=\"" ++ color ++ "\" fill-opacity=\"0.25\""
            ++ " stroke=\"" ++ color ++ "\" stroke-width=\"2.5\"/>" ]
-         ++ [ "  <circle cx=\"" ++ s x ++ "\" cy=\"" ++ s y
+         ++ [ "  <circle cx=\"" ++ showCoord x ++ "\" cy=\"" ++ showCoord y
               ++ "\" r=\"4\" fill=\"" ++ color ++ "\"/>"
             | (x,y) <- xys ]
 
@@ -123,7 +123,7 @@ bddSVG :: BDDManager
        -> String
 bddSVG mgr varNames roots =
   let -- Collect reachable nodes
-      allNids  = nub $ concatMap (collectNids mgr . snd) roots
+      allNids  = collectNids mgr (map snd roots)
       nodeList = [ (nid, node) | nid <- allNids
                                 , Just node <- [lookupNodeTable nid mgr] ]
 
@@ -183,33 +183,31 @@ bddSVG mgr varNames roots =
       isComp (BDDComp _) = True
       isComp _           = False
 
-      sh = shRd
-
       -- ---- rendering helpers ----
 
       mkLine x1 y1 x2 y2 dashed comp =
-        "  <line x1=\"" ++ sh x1 ++ "\" y1=\"" ++ sh y1
-        ++ "\" x2=\"" ++ sh x2 ++ "\" y2=\"" ++ sh y2
+        "  <line x1=\"" ++ showCoord x1 ++ "\" y1=\"" ++ showCoord y1
+        ++ "\" x2=\"" ++ showCoord x2 ++ "\" y2=\"" ++ showCoord y2
         ++ "\" stroke=\"" ++ (if comp then "#d32f2f" else if dashed then "#999" else "#444")
         ++ "\" stroke-width=\"" ++ (if dashed then "1" else "1.5")
         ++ "\"" ++ (if dashed then " stroke-dasharray=\"5,3\"" else "") ++ "/>"
 
       mkCompDot x y =
-        "<circle cx=\"" ++ sh x ++ "\" cy=\"" ++ sh y
+        "<circle cx=\"" ++ showCoord x ++ "\" cy=\"" ++ showCoord y
         ++ "\" r=\"4\" fill=\"white\" stroke=\"#d32f2f\" stroke-width=\"1.5\"/>"
 
       mkCircle x y label =
-        "  <circle cx=\"" ++ sh x ++ "\" cy=\"" ++ sh y ++ "\" r=\"" ++ sh nodeR
+        "  <circle cx=\"" ++ showCoord x ++ "\" cy=\"" ++ showCoord y ++ "\" r=\"" ++ showCoord nodeR
         ++ "\" fill=\"white\" stroke=\"#333\" stroke-width=\"1.5\"/>"
-        ++ "<text x=\"" ++ sh x ++ "\" y=\"" ++ sh (y + 5)
+        ++ "<text x=\"" ++ showCoord x ++ "\" y=\"" ++ showCoord (y + 5)
         ++ "\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"12\">"
         ++ label ++ "</text>"
 
       mkSquare x y label color =
-        "  <rect x=\"" ++ sh (x - 14) ++ "\" y=\"" ++ sh (y - 14)
+        "  <rect x=\"" ++ showCoord (x - 14) ++ "\" y=\"" ++ showCoord (y - 14)
         ++ "\" width=\"28\" height=\"28\" rx=\"3\" fill=\""
         ++ color ++ "\" stroke=\"#333\" stroke-width=\"1\"/>"
-        ++ "<text x=\"" ++ sh x ++ "\" y=\"" ++ sh (y + 5)
+        ++ "<text x=\"" ++ showCoord x ++ "\" y=\"" ++ showCoord (y + 5)
         ++ "\" text-anchor=\"middle\" font-family=\"sans-serif\""
         ++ " font-size=\"13\" font-weight=\"bold\">"
         ++ label ++ "</text>"
@@ -226,8 +224,8 @@ bddSVG mgr varNames roots =
       -- ---- SVG content ----
 
       header = "<svg xmlns=\"http://www.w3.org/2000/svg\""
-               ++ " viewBox=\"0 0 " ++ sh svgW ++ " " ++ sh svgH ++ "\""
-               ++ " width=\"" ++ sh (min svgW 400) ++ "\">"
+               ++ " viewBox=\"0 0 " ++ showCoord svgW ++ " " ++ showCoord svgH ++ "\""
+               ++ " width=\"" ++ showCoord (min svgW 400) ++ "\">"
                ++ "<rect width=\"100%\" height=\"100%\" fill=\"white\"/>"
 
       -- Edges from internal nodes
@@ -263,7 +261,7 @@ bddSVG mgr varNames roots =
 
       -- Root labels
       rootLabels =
-        [ "  <text x=\"" ++ sh rx ++ "\" y=\"" ++ sh rootH
+        [ "  <text x=\"" ++ showCoord rx ++ "\" y=\"" ++ showCoord rootH
           ++ "\" text-anchor=\"middle\" font-family=\"sans-serif\""
           ++ " font-size=\"14\" font-weight=\"bold\">" ++ name ++ "</text>"
         | ((name, _), (_, rx)) <- zip roots rootRow
@@ -280,7 +278,7 @@ bddSVG mgr varNames roots =
                   loLabelX = x + (lx - x) * 0.3 - 8
                   hiLabelX = x + (hx - x) * 0.3 + 8
                   mkLbl lx' ly lbl clr =
-                    "<text x=\"" ++ sh lx' ++ "\" y=\"" ++ sh ly
+                    "<text x=\"" ++ showCoord lx' ++ "\" y=\"" ++ showCoord ly
                     ++ "\" font-family=\"sans-serif\" font-size=\"10\""
                     ++ " fill=\"" ++ clr ++ "\">" ++ lbl ++ "</text>"
               in [ mkLbl loLabelX labelY "0" "#999"
@@ -375,33 +373,26 @@ htmlPage simplex entries extras = unlines $
 -- Helpers
 ----------------------------------------------------------------------
 
-rd :: Double -> Double
-rd x = fromIntegral (round (x * 100) :: Int) / 100
-
--- | Round to two decimals and show.
-shRd :: Double -> String
-shRd = show . rd
-
-convexSort :: [(Double, Double)] -> [(Double, Double)]
-convexSort [] = []
-convexSort pts =
-  let n  = fromIntegral (length pts) :: Double
-      mx = sum (map fst pts) / n
-      my = sum (map snd pts) / n
-  in sortBy (comparing (\(x,y) -> atan2 (y - my) (x - mx))) pts
+-- | Render an SVG coordinate: rounded to two decimals and shown.
+showCoord :: Double -> String
+showCoord x = show (fromIntegral (round (x * 100) :: Int) / 100 :: Double)
 
 vName :: Map.Map VarLabel String -> VarLabel -> String
 vName varNames vl = case Map.lookup vl varNames of
   Just n  -> n
-  Nothing -> "v" ++ show (varLabelId vl)
+  Nothing -> "v" ++ show (unVarLabel vl)
 
-collectNids :: BDDManager -> BDD -> [NodeId]
-collectNids _   BDDTrue      = []
-collectNids _   BDDFalse     = []
-collectNids mgr (BDDRef nid)  = nid : fromNid mgr nid
-collectNids mgr (BDDComp nid) = nid : fromNid mgr nid
+-- | All internal node ids reachable from the given roots, each visited once.
+collectNids :: BDDManager -> [BDD] -> [NodeId]
+collectNids mgr = Set.toList . foldl' go Set.empty
+  where
+    go seen BDDTrue       = seen
+    go seen BDDFalse      = seen
+    go seen (BDDRef nid)  = visit seen nid
+    go seen (BDDComp nid) = visit seen nid
 
-fromNid :: BDDManager -> NodeId -> [NodeId]
-fromNid mgr nid = case lookupNodeTable nid mgr of
-  Nothing                -> []
-  Just (BDDNode _ lo hi) -> collectNids mgr lo ++ collectNids mgr hi
+    visit seen nid
+      | nid `Set.member` seen = seen
+      | otherwise = case lookupNodeTable nid mgr of
+          Nothing                -> Set.insert nid seen
+          Just (BDDNode _ lo hi) -> go (go (Set.insert nid seen) lo) hi

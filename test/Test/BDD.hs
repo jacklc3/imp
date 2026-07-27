@@ -38,16 +38,16 @@ tests = testGroup "BDD"
       result @?= v
 
   , testCase "WMC of true = 1" $ do
-      let w = wmc emptyManager emptyParams BDDTrue
+      let w = wmc emptyManager emptyWeights BDDTrue
       getReal w @?= 1.0
 
   , testCase "WMC of false = 0" $ do
-      let w = wmc emptyManager emptyParams BDDFalse
+      let w = wmc emptyManager emptyWeights BDDFalse
       getReal w @?= 0.0
 
   , testCase "WMC of single variable" $ do
       let ((var, vl), mgr) = runBDDM newVar emptyManager
-          params = setWeight vl (RealS 0.3, RealS 0.7) emptyParams
+          params = setWeight vl (RealS 0.3, RealS 0.7) emptyWeights
           w = wmc mgr params var
       abs (getReal w - 0.7) < 1e-10 @? ("expected 0.7, got " ++ show (getReal w))
 
@@ -59,7 +59,7 @@ tests = testGroup "BDD"
             return (r, l1, l2)
             ) emptyManager
           params = setWeight vl1 (RealS 0.5, RealS 0.5)
-                 $ setWeight vl2 (RealS 0.5, RealS 0.5) emptyParams
+                 $ setWeight vl2 (RealS 0.5, RealS 0.5) emptyWeights
           w = wmc mgr params result
       abs (getReal w - 0.25) < 1e-10 @? ("expected 0.25, got " ++ show (getReal w))
   ]

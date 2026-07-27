@@ -2,7 +2,7 @@
 
 module Imp.Examples.MontyHall where
 
-import Imp.Prelude as Imp
+import Imp
 
 data Door = Door1 | Door2 | Door3
   deriving (Eq, Ord, Show)

@@ -2,7 +2,7 @@
 
 module Imp.Examples.Knightian where
 
-import Imp.Prelude as Imp
+import Imp
 
 data Three = R | G | B
   deriving (Eq, Ord, Show)

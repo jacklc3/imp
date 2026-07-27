@@ -12,7 +12,7 @@ lookupOr0 k xs = case lookup k xs of
 roundEntry :: (a, Double) -> (a, Double)
 roundEntry (k, v) = (k, fromIntegral (round (v * 1000) :: Int) / 1000)
 
--- | Assert that two Doubles are approximately equal (within 1e-10).
+-- | Assert that two Doubles are approximately equal (within 1e-6).
 assertApprox :: String -> Double -> Double -> Assertion
 assertApprox label expected actual =
   abs (actual - expected) < 1e-6 @?

@@ -1,3 +1,5 @@
+-- | Test.Inference: behavior of the inference API and its backends on
+--   minimal inline programs, plus cross-backend agreement. Facts about the example programs in Imp.Examples.* live in Test.Examples instead.
 {-# LANGUAGE QualifiedDo #-}
 module Test.Inference (tests) where
 
@@ -70,52 +72,6 @@ tests = testGroup "Inference"
           assertApprox "lower" 0.0 lo
           assertApprox "upper" 1.0 hi
 
-      , testCase "boolInterval: P(True) = [0.3, 0.7]" $ do
-          let (lo, hi) = intervalProbability P.boolInterval (== True)
-          assertApprox "lower" 0.3 lo
-          assertApprox "upper" 0.7 hi
-
-      , testCase "dependent P(R) = [0, 1]" $ do
-          let (lo, hi) = intervalProbability K.dependent (== K.R)
-          assertApprox "lower" 0.0 lo
-          assertApprox "upper" 1.0 hi
-
-      , testCase "dependent P(G) = [0, 0.5]" $ do
-          let (lo, hi) = intervalProbability K.dependent (== K.G)
-          assertApprox "lower" 0.0 lo
-          assertApprox "upper" 0.5 hi
-
-      , testCase "independent P(R) = [0, 1]" $ do
-          let (lo, hi) = intervalProbability K.independent (== K.R)
-          assertApprox "lower" 0.0 lo
-          assertApprox "upper" 1.0 hi
-
-      , testCase "polytope P(R) = [0.2, 0.8]" $ do
-          let (lo, hi) = intervalProbability P.polytope (== K.R)
-          assertApprox "lower" 0.2 lo
-          assertApprox "upper" 0.8 hi
-
-      , testCase "ellsberg P(Red) = [1/3, 1/3]" $ do
-          let (lo, hi) = intervalProbability E.ellsberg (== E.Red)
-          assertApprox "lower" (1/3) lo
-          assertApprox "upper" (1/3) hi
-
-      , testCase "ellsberg P(Black) = [0, 2/3]" $ do
-          let (lo, hi) = intervalProbability E.ellsberg (== E.Black)
-          assertApprox "lower" 0.0 lo
-          assertApprox "upper" (2/3) hi
-
-      , testCase "ellsberg P(Black∨Yellow) = [2/3, 2/3]" $ do
-          let (lo, hi) = intervalProbability E.ellsberg
-                            (\b -> b == E.Black || b == E.Yellow)
-          assertApprox "lower" (2/3) lo
-          assertApprox "upper" (2/3) hi
-
-      , testCase "montyHall: P(switch wins) = [2/3, 2/3]" $ do
-          let (lo, hi) = intervalProbability MH.montyHall (== True)
-          assertApprox "lower" (2/3) lo
-          assertApprox "upper" (2/3) hi
-
       , testCase "flip + knight OR: P(True) = [0.5, 1]" $ do
           let prog :: Imp '["k"] Bool
               prog = Imp.do
@@ -140,48 +96,78 @@ tests = testGroup "Inference"
           let (lo, hi) = intervalExpectation prog score
           assertApprox "lower" 6.0 lo
           assertApprox "upper" 6.0 hi
-
-      , testCase "ellsberg: E[bet Red] bounds contain [1/3, 1/3]" $ do
-          let (lo, hi) = intervalExpectation E.ellsberg
-                             (\b -> if b == E.Red then 1.0 else 0.0)
-          lo <= 1/3 + 1e-10 @? ("lo should be <= 1/3, got " ++ show lo)
-          hi >= 1/3 - 1e-10 @? ("hi should be >= 1/3, got " ++ show hi)
       ]
+    ]
+
+  -- The *Approx family is a sound outer approximation: its bounds must
+  -- always CONTAIN the exact bounds (they may be looser, never tighter).
+  , testGroup "Approximate (sound outer bounds)"
+    [ testCase "marginalApprox contains exact marginal bounds (robotTagged2)" $ do
+        let exact  = marginal IMDP.robotTagged2
+            approx = marginalApprox IMDP.robotTagged2
+        length approx @?= length exact
+        mapM_ (\((v, elo, ehi), (v', alo, ahi)) -> do
+                  v' @?= v
+                  alo <= elo + 1e-9 @?
+                    ("approx lo " ++ show alo ++ " > exact lo " ++ show elo
+                     ++ " for " ++ show v)
+                  ahi >= ehi - 1e-9 @?
+                    ("approx hi " ++ show ahi ++ " < exact hi " ++ show ehi
+                     ++ " for " ++ show v))
+              (zip exact approx)
+
+    , testCase "intervalProbabilityApprox contains exact bounds (robotTagged2 goal)" $ do
+        let (elo, ehi) = intervalProbability IMDP.robotTagged2 (== K.B)
+            (alo, ahi) = intervalProbabilityApprox IMDP.robotTagged2 (== K.B)
+        alo <= elo + 1e-9 @? ("approx lo " ++ show alo ++ " > exact lo " ++ show elo)
+        ahi >= ehi - 1e-9 @? ("approx hi " ++ show ahi ++ " < exact hi " ++ show ehi)
+
+    , testCase "intervalExpectationApprox contains exact bounds (mixed-sign reward)" $ do
+        let reward v = case v of K.B -> 10; K.G -> -1; _ -> 0
+            (elo, ehi) = intervalExpectation IMDP.robotTagged2 reward
+            (alo, ahi) = intervalExpectationApprox IMDP.robotTagged2 reward
+        alo <= elo + 1e-9 @? ("approx lo " ++ show alo ++ " > exact lo " ++ show elo)
+        ahi >= ehi - 1e-9 @? ("approx hi " ++ show ahi ++ " < exact hi " ++ show ehi)
+
+    , testCase "intervalExpectationApprox: no Knightian vars is exact" $ do
+        let (lo, hi) = intervalExpectationApprox (flip 0.6) (\b -> if b then 10.0 else 0.0)
+        assertApprox "lower" 6.0 lo
+        assertApprox "upper" 6.0 hi
     ]
 
   , testGroup "Credal optimization"
     [ testGroup "Probability (indicator scoring)"
       [ testCase "boolInterval: ascent finds upper bound P(True) = 0.7" $ do
-          let (weights, prob) = credalOptimizeProbability 200 0.1 P.boolInterval (== True)
+          let (weights, prob) = credalOptimizeProbability P.boolInterval (== True) 200 0.1
           length weights @?= 1
           let (_, exactHi) = intervalProbability P.boolInterval (== True)
           abs (prob - exactHi) < 0.01 @?
             ("expected prob ~" ++ show exactHi ++ ", got " ++ show prob)
 
       , testCase "boolInterval: descent finds lower bound P(True) = 0.3" $ do
-          let (_weights, prob) = credalOptimizeProbability 200 (-0.1) P.boolInterval (== True)
+          let (_weights, prob) = credalOptimizeProbability P.boolInterval (== True) 200 (-0.1)
           let (exactLo, _) = intervalProbability P.boolInterval (== True)
           abs (prob - exactLo) < 0.01 @?
             ("expected prob ~" ++ show exactLo ++ ", got " ++ show prob)
 
       , testCase "knightian coin: ascent converges to P(True) ≈ 1" $ do
-          let (weights, prob) = credalOptimizeProbability 200 0.1 K.knightianCoin (== True)
+          let (weights, prob) = credalOptimizeProbability K.knightianCoin (== True) 200 0.1
           length weights @?= 1
           prob > 0.99 @? ("expected prob ~1, got " ++ show prob)
 
       , testCase "knightian coin: descent converges to P(True) ≈ 0" $ do
-          let (weights, prob) = credalOptimizeProbability 200 (-0.1) K.knightianCoin (== True)
+          let (weights, prob) = credalOptimizeProbability K.knightianCoin (== True) 200 (-0.1)
           length weights @?= 1
           prob < 0.01 @? ("expected prob ~0, got " ++ show prob)
 
       , testCase "ellsberg: ascent on P(Red) stays at 1/3" $ do
-          let (_weights, prob) = credalOptimizeProbability 200 0.1 E.ellsberg (== E.Red)
+          let (_weights, prob) = credalOptimizeProbability E.ellsberg (== E.Red) 200 0.1
           assertApprox "P(Red)" (1/3) prob
 
-      , testCase "robot5: ascent finds prob within credal set bounds" $ do
-          let (weights, prob) = credalOptimizeProbability 200 0.1 IMDP.robot5 (== K.B)
+      , testCase "robotTagged2: ascent finds prob within credal set bounds" $ do
+          let (weights, prob) = credalOptimizeProbability IMDP.robotTagged2 (== K.B) 200 0.1
           length weights @?= 4
-          let (lo, hi) = intervalProbability IMDP.robot5 (== K.B)
+          let (lo, hi) = intervalProbability IMDP.robotTagged2 (== K.B)
           prob >= lo - 0.01 @?
             ("prob " ++ show prob ++ " below lower bound " ++ show lo)
           prob <= hi + 0.01 @?
@@ -190,36 +176,36 @@ tests = testGroup "Inference"
             ("ascent should find prob above midpoint, got " ++ show prob)
 
       , testCase "no Knightian vars: returns empty names and exact prob" $ do
-          let (weights, prob) = credalOptimizeProbability 100 0.1 (flip 0.6) (== True)
+          let (weights, prob) = credalOptimizeProbability (flip 0.6) (== True) 100 0.1
           length weights @?= 0
           assertApprox "prob" 0.6 prob
       ]
 
     , testGroup "Expectation (real-valued scoring)"
-      [ testCase "robot5: maximize reward (goal=+10, P1=-1, P0=0)" $ do
+      [ testCase "robotTagged2: maximize reward (goal=+10, P1=-1, P0=0)" $ do
           let reward v = case v of K.B -> 10; K.G -> -1; _ -> 0
-          let (weights, val) = credalOptimizeExpectation 200 0.1 IMDP.robot5 reward
+          let (weights, val) = credalOptimizeExpectation IMDP.robotTagged2 reward 200 0.1
           length weights @?= 4
           -- Compare with exact expectation bounds
-          let (_, exactHi) = intervalExpectation IMDP.robot5 reward
+          let (_, exactHi) = intervalExpectation IMDP.robotTagged2 reward
           abs (val - exactHi) < 0.1 @?
             ("expected val ~" ++ show exactHi ++ ", got " ++ show val)
 
-      , testCase "robot5: minimize reward (descent)" $ do
+      , testCase "robotTagged2: minimize reward (descent)" $ do
           let reward v = case v of K.B -> 10; K.G -> -1; _ -> 0
-          let (_weights, val) = credalOptimizeExpectation 200 (-0.1) IMDP.robot5 reward
-          let (exactLo, _) = intervalExpectation IMDP.robot5 reward
+          let (_weights, val) = credalOptimizeExpectation IMDP.robotTagged2 reward 200 (-0.1)
+          let (exactLo, _) = intervalExpectation IMDP.robotTagged2 reward
           abs (val - exactLo) < 0.1 @?
             ("expected val ~" ++ show exactLo ++ ", got " ++ show val)
 
       , testCase "ellsberg: maximize E[bet Red] stays at 1/3" $ do
           let betRed b = if b == E.Red then 1 else 0
-          let (_weights, val) = credalOptimizeExpectation 200 0.1 E.ellsberg betRed
+          let (_weights, val) = credalOptimizeExpectation E.ellsberg betRed 200 0.1
           assertApprox "E[bet Red]" (1/3) val
 
       , testCase "no Knightian vars: E[f] is exact" $ do
           let scoreBool b = if b then 10 else 0
-          let (weights, val) = credalOptimizeExpectation 100 0.1 (flip 0.6) scoreBool
+          let (weights, val) = credalOptimizeExpectation (flip 0.6) scoreBool 100 0.1
           length weights @?= 0
           assertApprox "E[f]" 6.0 val
       ]

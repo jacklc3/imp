@@ -22,7 +22,7 @@ robotStep = interval @"d" 0.6 0.9
 
 mkRobot :: forall (n :: Nat). TagFold (GenNames n "t") '["d"]
         => Imp (ConcatMapTag (GenNames n "t") '["d"]) Pos
-mkRobot = foldN @n @"t" robotStep P0 (\pos mv -> step pos mv)
+mkRobot = foldN @n @"t" robotStep P0 step
 
 benchCases :: [BenchCase]
 benchCases =

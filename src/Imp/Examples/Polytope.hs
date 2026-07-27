@@ -2,7 +2,7 @@
 
 module Imp.Examples.Polytope where
 
-import Imp.Prelude as Imp
+import Imp
 
 import Imp.Examples.Knightian (Three(..))
 

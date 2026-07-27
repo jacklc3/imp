@@ -56,7 +56,7 @@ dualVar n i x = DualS x (V.generate n (\j -> if j == i then 1.0 else 0.0))
 
 -- | Lower and upper probability bounds, carried through WMC.
 --
---   At probabilistic nodes, both bounds are scaled by the (known) weight:
+--   At probabilistic nodes, both bounds are scaled by the weight:
 --   @IntervalS w w .*. IntervalS lo hi = IntervalS (w*lo) (w*hi)@.
 data IntervalS = IntervalS !Double !Double
   deriving (Show, Eq)
@@ -80,24 +80,9 @@ vscale s v
   | V.null v  = v
   | otherwise = V.map (* s) v
 
--- | Multilinear polynomial over the Knightian parameters, for exact
---   symbolic WMC.
+-- | Multilinear polynomial over the Knightian parameters, for exact symbolic WMC.
 --
---   Each Knightian parameter @p_i@ is identified with bit @i@; the monomial
---   @∏_{i∈S} p_i@ is the 'Integer' whose set bits are exactly @S@, and the
---   map sends each monomial to its coefficient.  'zero' is the empty map;
---   'one' is the constant @1@ (the empty monomial @∅@).
---
---   Because an ordered BDD reads each variable at most once on any path,
---   WMC over 'PolyS' stays multilinear: every '.*.' in the WMC recurrence
---   multiplies polynomials over /disjoint/ parameter sets.
---
---   INVARIANT: '.*.' assumes its operands share no parameters (which holds
---   for the WMC recurrence).  It combines two monomials by bitwise-or of
---   their masks; since @p_i * p_i = p_i@ holds only at @p_i ∈ {0,1}@ and
---   not across @[0,1]@, multiplying /overlapping/ monomials would be
---   unsound.  Inference only ever adds ('.+.') polynomials that share
---   parameters, so the invariant is preserved.
+--   Each Knightian parameter @p_i@ is identified with bit @i@.
 newtype PolyS = PolyS { getPoly :: Map.Map Integer Double }
   deriving (Show, Eq)
 

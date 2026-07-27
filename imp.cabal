@@ -13,11 +13,10 @@ library
     Imp.BDD.Builder
     Imp.BDD.Compile
     Imp.BDD.WMC
-    Imp.ConvexHull
     Imp.Semiring
     Imp.DSL
+    Imp.DSL.Combinators
     Imp.DSL.Grade
-    Imp.Prelude
     Imp.Inference
     Imp.Inference.Optimize
     Imp.Inference.Symbolic
@@ -29,9 +28,8 @@ library
     Imp.Examples.MontyHall
     Imp.Examples.Polytope
     Imp.Examples.TwoChild
-    Imp.Viz
   build-depends:
-    base >= 4.16 && < 5,
+    base >= 4.20 && < 5,
     containers >= 0.6,
     mtl >= 2.3,
     vector >= 0.13
@@ -43,9 +41,13 @@ library
     TypeFamilies
   ghc-options: -Wall
 
+-- Development aid: renders credal sets and BDDs to index.html.
 executable imp-viz
   hs-source-dirs: viz
   main-is: Main.hs
+  other-modules:
+    Viz
+    ConvexHull
   build-depends:
     base,
     imp,
@@ -53,9 +55,8 @@ executable imp-viz
   default-language: GHC2021
   ghc-options: -Wall
 
--- Shared benchmark pipeline (timing, runner, formatting).  Used as an
--- `other-modules` dependency by each `imp-bench-*` executable below.
-common bench-common
+-- Shared benchmark pipeline (timing, runner, formatting).
+common imp-bench-common
   hs-source-dirs: bench
   build-depends:
     base,
@@ -69,12 +70,12 @@ common bench-common
   ghc-options: -Wall -O2
 
 executable imp-bench-robot
-  import: bench-common
+  import: imp-bench-common
   main-is: Robot.hs
   other-modules: Bench
 
 executable imp-bench-ellsberg
-  import: bench-common
+  import: imp-bench-common
   main-is: Ellsberg.hs
   other-modules: Bench
 
