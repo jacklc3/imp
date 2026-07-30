@@ -191,8 +191,8 @@ tests = testGroup "Inference"
         assertApprox "lower" (1/3) lo
         assertApprox "upper" (1/3) hi
 
-    , testCase "ellsberg P(Green) = [0, 2/3]" $ do
-        let (lo, hi) = intervalProbabilitySymbolic E.ellsberg (== E.Green)
+    , testCase "ellsberg P(Black) = [0, 2/3]" $ do
+        let (lo, hi) = intervalProbabilitySymbolic E.ellsberg (== E.Black)
         assertApprox "lower" 0.0 lo
         assertApprox "upper" (2/3) hi
 
@@ -215,9 +215,9 @@ tests = testGroup "Inference"
                   assertApprox ("hi " ++ show v) ehi shi)
               (Map.toList (Map.intersectionWith (,) sym enum))
 
-    , testCase "at least as tight as interval approx (ellsberg Green)" $ do
-        let (slo, shi) = intervalProbabilitySymbolic E.ellsberg (== E.Green)
-            (alo, ahi) = intervalProbabilityApprox E.ellsberg (== E.Green)
+    , testCase "at least as tight as interval approx (ellsberg Black)" $ do
+        let (slo, shi) = intervalProbabilitySymbolic E.ellsberg (== E.Black)
+            (alo, ahi) = intervalProbabilityApprox E.ellsberg (== E.Black)
         slo >= alo - 1e-9 @? ("symbolic lo " ++ show slo ++ " < approx lo " ++ show alo)
         shi <= ahi + 1e-9 @? ("symbolic hi " ++ show shi ++ " > approx hi " ++ show ahi)
 

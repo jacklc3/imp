@@ -14,7 +14,7 @@ enabling reasoning under ambiguity in settings like decision-making, planning, a
 | Concept | Description |
 |---------|-------------|
 | **Graded monad DSL** | Programs have type `Imp (g :: [Symbol]) a`, where `g` is a type-level set of *Knightian names* tracking sources of adversarial uncertainty. Uses `QualifiedDo` for ergonomic do-notation. |
-| **BDD compilation** | Both probabilistic flips and Knightian choices compile to BDD variables. Probabilistic variables get weights for WMC; Knightian variables are enumerated to compute lower/upper bounds. |
+| **BDD compilation** | Both probabilistic flips and Knightian choices compile to BDD variables. Probabilistic variables get weights for WMC whereas Knightian variables are left free. |
 | **Credal sets** | Inference computes the full credal set by enumerating Knightian valuations, giving exact lower and upper probabilities for any event. |
 | **AD via semirings** | WMC is parameterised over a semiring. Instantiating with dual numbers gives gradients through the inference algorithm. |
 | **Approximate inference** | Interval-valued WMC provides sound outer approximations, avoiding the exponential enumeration of exact inference. |

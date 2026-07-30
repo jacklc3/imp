@@ -165,13 +165,13 @@ tests = testGroup "Examples"
         assertApprox "lower" (1/3) lo
         assertApprox "upper" (1/3) hi
 
-    , testCase "P(Green) = [0, 2/3] (maximally imprecise)" $ do
-        let (lo, hi) = intervalProbability E.ellsberg (== E.Green)
+    , testCase "P(Black) = [0, 2/3] (maximally imprecise)" $ do
+        let (lo, hi) = intervalProbability E.ellsberg (== E.Black)
         assertApprox "lower" 0.0 lo
         assertApprox "upper" (2/3) hi
 
-    , testCase "P(Green∨Blue) = [2/3, 2/3] (precise complement)" $ do
-        let (lo, hi) = intervalProbability E.ellsberg (\b -> b == E.Green || b == E.Blue)
+    , testCase "P(Black∨Yellow) = [2/3, 2/3] (precise complement)" $ do
+        let (lo, hi) = intervalProbability E.ellsberg (\b -> b == E.Black || b == E.Yellow)
         assertApprox "lower" (2/3) lo
         assertApprox "upper" (2/3) hi
 
@@ -181,7 +181,7 @@ tests = testGroup "Examples"
         assertApprox "I lower" (1/3) loR
         assertApprox "I upper" (1/3) hiR
         let (loBY, hiBY) = intervalExpectation E.ellsberg
-                             (\b -> if b == E.Green || b == E.Blue then 1.0 else 0.0)
+                             (\b -> if b == E.Black || b == E.Yellow then 1.0 else 0.0)
         assertApprox "IV lower" (2/3) loBY
         assertApprox "IV upper" (2/3) hiBY
     ]

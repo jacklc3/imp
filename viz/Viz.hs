@@ -7,6 +7,7 @@ module Viz
     -- * HTML page
   , VizEntry(..)
   , htmlPage
+  , srcBlock
   ) where
 
 import Data.List (sort)
@@ -19,19 +20,11 @@ import Imp.BDD.Builder (BDDManager(..))
 
 import Viz.ConvexHull
 
--- | Look up a node by 'NodeId' in the manager's 'nodeTable' ('IntMap').
 lookupNodeTable :: NodeId -> BDDManager -> Maybe BDDNode
 lookupNodeTable (NodeId n) mgr = IntMap.lookup n (nodeTable mgr)
 
-----------------------------------------------------------------------
--- Simplex SVG
-----------------------------------------------------------------------
-
-data CredalLayer = CredalLayer
-  { layerName   :: !String
-  , layerColor  :: !String
-  , layerPoints :: ![(Double, Double, Double)]  -- barycentric (p1, p2, p3)
-  }
+-- | A layer on the simplex: legend name, colour, and barycentric points.
+data CredalLayer = CredalLayer !String !String ![(Double, Double, Double)]
 
 -- | Generate SVG of credal sets on the probability 2-simplex.
 --   The three labels name the vertices (bottom-left, bottom-right, top).
@@ -62,11 +55,11 @@ simplexSVG (label1, label2, label3) layers = unlines $
   -- legend
   [ "  <g transform=\"translate(15,15)\">" ] ++
   [ "    <rect x=\"0\" y=\"" ++ show (i*24) ++ "\" width=\"16\" height=\"16\""
-    ++ " fill=\"" ++ layerColor l ++ "\" fill-opacity=\"0.4\""
-    ++ " stroke=\"" ++ layerColor l ++ "\" stroke-width=\"1.5\"/>"
+    ++ " fill=\"" ++ color ++ "\" fill-opacity=\"0.4\""
+    ++ " stroke=\"" ++ color ++ "\" stroke-width=\"1.5\"/>"
     ++ "<text x=\"22\" y=\"" ++ show (i*24+13) ++ "\" class=\"leg\">"
-    ++ layerName l ++ "</text>"
-  | (i, l) <- zip [0::Int ..] layers ] ++
+    ++ name ++ "</text>"
+  | (i, CredalLayer name color _) <- zip [0::Int ..] layers ] ++
   [ "  </g>"
   , "</svg>"
   ]
@@ -111,10 +104,6 @@ simplexSVG (label1, label2, label3) layers = unlines $
          ++ [ "  <circle cx=\"" ++ showCoord x ++ "\" cy=\"" ++ showCoord y
               ++ "\" r=\"4\" fill=\"" ++ color ++ "\"/>"
             | (x,y) <- xys ]
-
-----------------------------------------------------------------------
--- BDD SVG  (self-contained, no graphviz needed)
-----------------------------------------------------------------------
 
 -- | Generate an inline SVG of a BDD graph, laid out top-to-bottom.
 bddSVG :: BDDManager
@@ -183,8 +172,6 @@ bddSVG mgr varNames roots =
       isComp (BDDComp _) = True
       isComp _           = False
 
-      -- ---- rendering helpers ----
-
       mkLine x1 y1 x2 y2 dashed comp =
         "  <line x1=\"" ++ showCoord x1 ++ "\" y1=\"" ++ showCoord y1
         ++ "\" x2=\"" ++ showCoord x2 ++ "\" y2=\"" ++ showCoord y2
@@ -221,14 +208,10 @@ bddSVG mgr varNames roots =
         in mkLine x1 y1 x2 (y2 - r2) dashed (isComp child)
            ++ if isComp child then mkCompDot x2 (y2 - r2) else ""
 
-      -- ---- SVG content ----
-
       header = "<svg xmlns=\"http://www.w3.org/2000/svg\""
                ++ " viewBox=\"0 0 " ++ showCoord svgW ++ " " ++ showCoord svgH ++ "\""
                ++ " width=\"" ++ showCoord (min svgW 400) ++ "\">"
                ++ "<rect width=\"100%\" height=\"100%\" fill=\"white\"/>"
-
-      -- Edges from internal nodes
       edgeElems = concat
         [ case lookupNodeTable nid mgr of
             Just (BDDNode _ lo hi) ->
@@ -239,35 +222,25 @@ bddSVG mgr varNames roots =
             Nothing -> []
         | nid <- allNids
         ]
-
-      -- Edges from root labels
       rootEdges =
         [ edgeFrom rx (rootH + 8) bdd False
         | ((_, bdd), (_, rx)) <- zip roots rootRow
         ]
-
-      -- Node circles
       nodeElems =
         [ mkCircle x y (vName varNames (bddVar node))
         | (nid, node) <- nodeList
         , let (x, y) = Map.findWithDefault (0,0) nid nodePos
         ]
-
-      -- Terminals
       termElems =
         [ mkSquare trueX  termY "T" "#c8e6c9"
         , mkSquare falseX termY "F" "#ffcdd2"
         ]
-
-      -- Root labels
       rootLabels =
         [ "  <text x=\"" ++ showCoord rx ++ "\" y=\"" ++ showCoord rootH
           ++ "\" text-anchor=\"middle\" font-family=\"sans-serif\""
           ++ " font-size=\"14\" font-weight=\"bold\">" ++ name ++ "</text>"
         | ((name, _), (_, rx)) <- zip roots rootRow
         ]
-
-      -- Edge labels (small "0"/"1" annotations)
       edgeAnnotations = concat
         [ case lookupNodeTable nid mgr of
             Just (BDDNode _ lo hi) ->
@@ -294,10 +267,6 @@ bddSVG mgr varNames roots =
        ++ nodeElems ++ termElems
        ++ rootLabels ++ edgeAnnotations
        ++ ["</svg>"]
-
-----------------------------------------------------------------------
--- HTML page
-----------------------------------------------------------------------
 
 -- | An entry for the HTML page: title, source code, and BDD SVG.
 data VizEntry = VizEntry
@@ -330,12 +299,6 @@ htmlPage simplex entries extras = unlines $
   , "  pre.src { background: #1e1e2e; color: #cdd6f4; padding: 12px 16px;"
   , "            border-radius: 6px; text-align: left; font-size: 0.82rem;"
   , "            line-height: 1.45; overflow-x: auto; margin: 10px 0 0; }"
-  , "  pre.src .kw { color: #cba6f7; }       /* keywords */"
-  , "  pre.src .ty { color: #89b4fa; }       /* types */"
-  , "  pre.src .str { color: #a6e3a1; }      /* strings */"
-  , "  pre.src .num { color: #fab387; }      /* numbers */"
-  , "  pre.src .op { color: #89dceb; }       /* operators */"
-  , "  pre.src .cm { color: #6c7086; font-style: italic; } /* comments */"
   , "  table.api { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 0.9rem; }"
   , "  table.api th, table.api td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }"
   , "  table.api th { background: #f0f0f0; }"
@@ -361,7 +324,7 @@ htmlPage simplex entries extras = unlines $
   concatMap (\(VizEntry title src svg) ->
     [ "<div class=\"card\">"
     , "  <h3>" ++ title ++ "</h3>"
-    , "  <pre class=\"src\">" ++ src ++ "</pre>"
+    , "  " ++ srcBlock src
     , svg
     , "</div>"
     ]) entries ++
@@ -369,11 +332,19 @@ htmlPage simplex entries extras = unlines $
   extras ++
   [ "</body></html>" ]
 
-----------------------------------------------------------------------
--- Helpers
-----------------------------------------------------------------------
+-- | A source snippet as a styled, HTML-escaped @<pre>@ block.
+srcBlock :: String -> String
+srcBlock src = "<pre class=\"src\">" ++ escapeHtml src ++ "</pre>"
 
--- | Render an SVG coordinate: rounded to two decimals and shown.
+escapeHtml :: String -> String
+escapeHtml = concatMap esc
+  where
+    esc '&' = "&amp;"
+    esc '<' = "&lt;"
+    esc '>' = "&gt;"
+    esc c   = [c]
+
+-- | Render an SVG coordinate: rounded to two decimals.
 showCoord :: Double -> String
 showCoord x = show (fromIntegral (round (x * 100) :: Int) / 100 :: Double)
 
