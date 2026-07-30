@@ -6,218 +6,133 @@ module Imp.Inference
   , intervalProbabilityApprox
   , marginal
   , marginalApprox
-  , marginalSymbolic
-  , intervalProbabilitySymbolic
-  , intervalExpectationSymbolic
   , credalVertices
-  , credalOptimizeExpectation
-  , credalOptimizeProbability
   ) where
 
 import Control.Monad (foldM)
-import Control.Monad.State.Strict (StateT, evalStateT, get, lift, modify')
-import Data.Maybe (fromMaybe)
+import Control.Monad.State.Strict (StateT, evalStateT, get, lift, modify', runState)
+import Data.Bool (bool)
+import Data.Functor.Compose (Compose(..))
+import Data.List (transpose)
+import Data.Maybe (mapMaybe)
 import qualified Data.Map.Strict as Map
 
 import Imp.BDD
 import Imp.BDD.Builder
 import Imp.BDD.Compile
 import Imp.BDD.WMC
-
 import Imp.DSL (Imp)
-import Imp.Inference.Optimize (credalOptimizeExpectation, credalOptimizeProbability)
-import Imp.Inference.Symbolic
-  ( marginalSymbolic
-  , intervalProbabilitySymbolic
-  , intervalExpectationSymbolic
-  )
 import Imp.Semiring
 
 -- ---------------------------------------------------------------------------
 -- Knightian valuation enumeration
 -- ---------------------------------------------------------------------------
 
--- | Generate all Boolean valuations for a list of variables.
-allValuations :: [VarLabel] -> [[(VarLabel, Bool)]]
-allValuations vs = sequence [[(v, False), (v, True)] | v <- vs]
-
 -- | Cache for partial-valuation conditioning: maps @(bdd, var, val)@ to
---   the conditioned BDD.  Shared across all valuations during enumeration
---   so that sibling valuations reuse prefix work.
+--   the conditioned BDD.
 type CondCache = Map.Map (BDD, VarLabel, Bool) BDD
 
--- | Cached single-step conditioning that operates within the combined
---   conditioning-cache / WMC-memo StateT stack used by enumeration.
-cachedCond :: BDD -> VarLabel -> Bool
-           -> StateT CondCache (StateT (Map.Map BDD RealS) BDDM) BDD
-cachedCond g vl b = do
+cachedCond :: BDD -> (VarLabel, Bool) -> StateT CondCache BDDM BDD
+cachedCond g (vl, b) = do
   cc <- get
   case Map.lookup (g, vl, b) cc of
     Just r -> return r
     Nothing -> do
-      r <- lift (lift (bddRestrict g vl b))
+      r <- lift (bddRestrict g vl b)
       modify' (Map.insert (g, vl, b) r)
       return r
 
--- | Enumerate all feasible distributions in the credal set.
---   For each Knightian valuation, computes the renormalized distribution
---   over return values. Valuations with zero total mass (infeasible under
---   conditioning) are discarded.
+-- | Flips get Bernoulli branch pair. Knights have been conditioned away.
+probWeights :: Weight -> (RealS, RealS)
+probWeights w = case w of
+  Prob p   -> (RealS (1 - p), RealS p)
+  Knight _ -> error "probWeights: Knights should have been conditioned away"
+
+-- | Enumerate all feasible distributions in the credal set.  Conditions
+--   every value's BDD under every valuation first, then counts the
+--   whole batch under one shared memo.
 enumerateDistributions :: Ord a => Compiled a -> [[(a, Double)]]
-enumerateDistributions c =
-  let kvars          = map snd (cKnightVars c)
-      valuations     = allValuations kvars
-      vals           = cVals c
-      guardsPerVal   = [worldsFor c v | v <- vals]
-      chunkSizes     = map length guardsPerVal
-      flatGuards     = concat guardsPerVal
-      weights        = cProbWeights c
-
-      evalOne kv = do
-        condGuards <- mapM (\g -> foldM (\acc (vl, b) -> cachedCond acc vl b) g kv)
-                           flatGuards
-        wmcs       <- mapM (lift . wmcM weights) condGuards
-        let grouped    = chunksOf chunkSizes wmcs
-            perVal     = zipWith (\v ws -> (v, sumReals ws)) vals grouped
-            !totalMass = sum (map snd perVal)
-        return $
-          if totalMass > 0
-            then Just [(v, p / totalMass) | (v, p) <- perVal]
-            else Nothing
-
-      sumReals = foldl' (\acc (RealS x) -> acc + x) 0
-
-      action   = evalStateT
-                   (evalStateT (mapM evalOne valuations) Map.empty)
-                   Map.empty
-      (results, _) = runBDDM action (cMgr c)
-  in [d | Just d <- results]
-
--- | Distributions in the credal set, with a clear error when conditioning
---   makes every Knightian valuation infeasible.
-feasibleDistributions :: Ord a => Compiled a -> [[(a, Double)]]
-feasibleDistributions c =
-  case enumerateDistributions c of
-    [] -> error "Imp.Inference: credal set is empty"
-    ds -> ds
+enumerateDistributions (mgr, weights, knights, worlds) =
+  let valuations = sequence [[(vl, False), (vl, True)] | vl <- Map.elems knights]
+      condition kv = mapM (traverse (\bdd -> foldM cachedCond bdd kv)) worlds
+      (worlds', mgr') =
+        runState (evalStateT (mapM condition valuations) Map.empty) mgr
+      counted = wmcBatch probWeights mgr' weights (Compose worlds')
+      normalize row =
+        let !total = sum [getReal m | (_, m) <- row]
+        in if total > 0 then Just [(v, getReal m / total) | (v, m) <- row] else Nothing
+  in mapMaybe normalize (getCompose counted)
 
 -- | Compute the min and max of a non-empty list in a single strict pass.
-minMax :: Ord a => [a] -> (a, a)
-minMax []     = error "minMax: empty list"
-minMax (x:xs) = foldl' step (x, x) xs
+bounds :: Ord a => [a] -> (a, a)
+bounds []     = error "No feasible probabilities"
+bounds (x:xs) = foldl' step (x, x) xs
   where step (!mn, !mx) y = (min mn y, max mx y)
-
--- ---------------------------------------------------------------------------
--- Precise (no Knightian uncertainty)
--- ---------------------------------------------------------------------------
-
--- | Precise marginal distribution. Only for programs with no Knightian choices.
---   Renormalizes after conditioning (observe).
-preciseMarginal :: Ord a => Imp '[] a -> [(a, Double)]
-preciseMarginal prog =
-  let c          = compileFor prog
-      worlds     = cWorlds c
-      -- Share one WMC memo across all world guards (they often share
-      -- sub-structure thanks to hash-consing).
-      probs      = wmcBatch (cMgr c) (cProbWeights c) (map snd worlds)
-      accumulated = Map.fromListWith (+)
-        [ (val, getReal p) | ((val, _), p) <- zip worlds probs ]
-      totalMass  = sum (Map.elems accumulated)
-  in  [ (v, p / totalMass) | (v, p) <- Map.toList accumulated, p > 0 ]
 
 -- ---------------------------------------------------------------------------
 -- Exact inference via Knightian valuation enumeration
 -- ---------------------------------------------------------------------------
 
+-- | Precise marginal distribution. Only for programs with no Knightian choices.
+preciseMarginal :: Ord a => Imp '[] a -> [(a, Double)]
+preciseMarginal prog =
+  let (mgr, weights, _, worlds) = compile prog
+      masses = [ (v, getReal m) | (v, m) <- wmcBatch probWeights mgr weights worlds ]
+      total  = sum (map snd masses)
+  in  [ (v, p / total) | (v, p) <- masses, p > 0 ]
+
+-- | Compute the vertices of the credal set, one distribution per
+--   feasible Knightian valuation.  The extreme points are a subset
+--   of these.
+credalVertices :: Ord a => Imp g a -> [[(a, Double)]]
+credalVertices = enumerateDistributions . compile
+
 -- | Lower and upper probability of an event.
---   Enumerates all 2^|g| Knightian valuations; for each, computes the
---   conditional probability P(event | valuation) with renormalization.
---   Valuations with zero total mass (infeasible under conditioning) are
---   discarded.
 intervalProbability :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)
-intervalProbability prog predicate =
-  minMax [ sum [p | (v, p) <- d, predicate v]
-         | d <- feasibleDistributions (compileFor prog) ]
+intervalProbability prog predicate = intervalExpectation prog (bool 0 1 . predicate)
 
 -- | Lower and upper expectations of a real-valued function.
---   @intervalExpectation prog score@ returns @(E_lower[score], E_upper[score])@
---   where the bounds are over all distributions in the credal set.
 intervalExpectation :: Ord a => Imp g a -> (a -> Double) -> (Double, Double)
 intervalExpectation prog score =
-  minMax [ sum [score v * p | (v, p) <- d]
-         | d <- feasibleDistributions (compileFor prog) ]
+  bounds [ sum [score v * p | (v, p) <- d]
+         | d <- enumerateDistributions (compile prog) ]
 
--- | Exact per-value marginal bounds via enumeration.
---   For each return value, computes the minimum and maximum probability
---   across all Knightian valuations (with renormalization).
+-- | Exact per-value marginal bounds.
 marginal :: Ord a => Imp g a -> [(a, Double, Double)]
 marginal prog =
-  let c     = compileFor prog
-      dists = feasibleDistributions c
-  in  [ let (lo, hi) = minMax (map (fromMaybe 0 . lookup v) dists)
-        in (v, lo, hi)
-      | v <- cVals c
-      ]
+  [ (v, lo, hi)
+  | col@((v, _) : _) <- transpose (enumerateDistributions (compile prog))
+  , let (lo, hi) = bounds (map snd col) ]
 
 -- ---------------------------------------------------------------------------
 -- Approximate inference via plain IntervalS WMC
 -- ---------------------------------------------------------------------------
 
--- | Build 'WMCWeights' with 'IntervalS' weights for approximate inference.
---   Probabilistic variables get point intervals (exact weights);
---   Knightian variables get full @[0, 1]@ uncertainty.
-buildApproxWeights :: Compiled a -> WMCWeights IntervalS
-buildApproxWeights = buildWeights
-  (\(RealS lo, RealS hi) -> (IntervalS lo lo, IntervalS hi hi))
-  (\_ -> (IntervalS 0 1, IntervalS 0 1))
+intervalWeights :: Weight -> (IntervalS, IntervalS)
+intervalWeights w = case w of
+  Prob p   -> (IntervalS (1 - p) (1 - p), IntervalS p p)
+  Knight _ -> (IntervalS 0 1, IntervalS 0 1)
 
--- | Approximate per-value marginal bounds via IntervalS WMC.
---   Sound outer approximation: guaranteed to contain the true bounds,
---   but may be wider than exact enumeration ('marginal').
+-- | Approximate per-value marginal bounds via Interval WMC.
 marginalApprox :: Ord a => Imp g a -> [(a, Double, Double)]
 marginalApprox prog =
-  let c        = compileFor prog
-      bweights = buildApproxWeights c
-      vals     = cVals c
-      -- Build all per-value combined-BDDs in one BDDM session so the
-      -- manager's caches are shared, then WMC them all under a shared memo.
-      (combinedBDDs, mgr') =
-        runBDDM (mapM (bddAny . worldsFor c) vals) (cMgr c)
-      results = wmcBatch mgr' bweights combinedBDDs
-  in zipWith (\v (IntervalS lo hi) -> (v, lo, hi)) vals results
+  let (mgr, weights, _, worlds) = compile prog
+  in [ (v, lo, hi) | (v, IntervalS lo hi) <- wmcBatch intervalWeights mgr weights worlds ]
 
--- | Approximate interval probability via IntervalS WMC.
---   Sound outer approximation: guaranteed to contain the true bounds.
+-- | Approximate interval probability via Interval WMC.
 intervalProbabilityApprox :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)
 intervalProbabilityApprox prog predicate =
-  let c           = compileFor prog
-      bweights    = buildApproxWeights c
-      eventGuards = concatMap (worldsFor c) (filter predicate (cVals c))
-      (combinedBDD, mgr') = runBDDM (bddAny eventGuards) (cMgr c)
-      IntervalS lo hi = wmc mgr' bweights combinedBDD
+  let (mgr, weights, _, worlds) = compile prog
+      (event, mgr') = eventBDD predicate worlds mgr
+      IntervalS lo hi = wmc intervalWeights mgr' weights event
   in (lo, hi)
 
--- | Approximate lower and upper expectations via IntervalS WMC.
---   Computes per-value probability bounds using the interval-valued WMC,
---   then combines them with sign-aware interval arithmetic.
+-- | Approximate lower and upper expectations via Interval WMC.
+--   Computes per-value probability bounds via IntervalS WMC, then
+--   combines them with sign-aware interval arithmetic.
 intervalExpectationApprox :: Ord a => Imp g a -> (a -> Double) -> (Double, Double)
 intervalExpectationApprox prog score =
   let contributions = [ let s = score v
-                        in if s >= 0
-                           then (s * lo, s * hi)
-                           else (s * hi, s * lo)
+                        in if s >= 0 then (s * lo, s * hi) else (s * hi, s * lo)
                        | (v, lo, hi) <- marginalApprox prog ]
   in (sum (map fst contributions), sum (map snd contributions))
-
--- ---------------------------------------------------------------------------
--- Credal set geometry
--- ---------------------------------------------------------------------------
-
--- | Compute the extreme points (vertices) of the credal set.
---   Returns one distribution per feasible Knightian valuation.
---   Each distribution is a list of (value, probability) pairs.
---   Renormalizes after conditioning (observe).
---   Valuations with zero total mass (infeasible under conditioning) are
---   discarded.
-credalVertices :: Ord a => Imp g a -> [[(a, Double)]]
-credalVertices = enumerateDistributions . compileFor

@@ -19,11 +19,8 @@ import System.IO (hFlush, stdout)
 import System.Mem (performGC)
 
 import Imp.DSL (Imp)
-import Imp.Inference
-  ( intervalProbability
-  , intervalProbabilityApprox
-  , credalOptimizeProbability
-  )
+import Imp.Inference (intervalProbability, intervalProbabilityApprox)
+import Imp.Inference.Optimize (credalOptimizeProbability)
 
 -- | A single benchmark case: an Imp program labelled by an integer N
 --   (number of Knightian choices / steps, used for x-axis labelling

@@ -47,7 +47,7 @@ executable imp-viz
   main-is: Main.hs
   other-modules:
     Viz
-    ConvexHull
+    Viz.ConvexHull
   build-depends:
     base,
     imp,
@@ -92,6 +92,7 @@ test-suite imp-test
     base,
     imp,
     containers,
+    mtl,
     tasty >= 1.4,
     tasty-hunit >= 0.10
   default-language: GHC2021

@@ -9,7 +9,8 @@ module Main where
 
 import qualified Imp
 import Imp.DSL (Imp, knight, IfThenElse(..))
-import Imp.DSL.Grade (GenNames, Merge)
+import Imp.DSL.Combinators (GenNames)
+import Imp.DSL.Grade (Merge)
 
 import Prelude
 import Data.Proxy (Proxy(..))

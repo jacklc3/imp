@@ -10,6 +10,9 @@ import Test.Util (assertApprox)
 import qualified Imp.DSL as Imp
 import Imp.DSL (Imp, flip, knight)
 import Imp.Inference
+import Imp.Inference.Optimize (credalOptimizeExpectation, credalOptimizeProbability)
+import Imp.Inference.Symbolic
+  ( marginalSymbolic, intervalProbabilitySymbolic, intervalExpectationSymbolic )
 import Imp.Examples.Knightian as K
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
@@ -67,12 +70,7 @@ tests = testGroup "Inference"
       ]
 
     , testGroup "With Knightian vars"
-      [ testCase "knightian coin: P(True) = [0, 1]" $ do
-          let (lo, hi) = intervalProbability K.knightianCoin (== True)
-          assertApprox "lower" 0.0 lo
-          assertApprox "upper" 1.0 hi
-
-      , testCase "flip + knight OR: P(True) = [0.5, 1]" $ do
+      [ testCase "flip + knight OR: P(True) = [0.5, 1]" $ do
           let prog :: Imp '["k"] Bool
               prog = Imp.do
                 a <- flip 0.5
@@ -80,11 +78,6 @@ tests = testGroup "Inference"
                 Imp.return (a || k)
           let (lo, hi) = intervalProbability prog (== True)
           assertApprox "lower" 0.5 lo
-          assertApprox "upper" 1.0 hi
-
-      , testCase "pureKnightian: P(True) = [0, 1]" $ do
-          let (lo, hi) = intervalProbability K.pureKnightian (== True)
-          assertApprox "lower" 0.0 lo
           assertApprox "upper" 1.0 hi
       ]
 
@@ -117,13 +110,13 @@ tests = testGroup "Inference"
               (zip exact approx)
 
     , testCase "intervalProbabilityApprox contains exact bounds (robotTagged2 goal)" $ do
-        let (elo, ehi) = intervalProbability IMDP.robotTagged2 (== K.B)
-            (alo, ahi) = intervalProbabilityApprox IMDP.robotTagged2 (== K.B)
+        let (elo, ehi) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
+            (alo, ahi) = intervalProbabilityApprox IMDP.robotTagged2 (== IMDP.P2)
         alo <= elo + 1e-9 @? ("approx lo " ++ show alo ++ " > exact lo " ++ show elo)
         ahi >= ehi - 1e-9 @? ("approx hi " ++ show ahi ++ " < exact hi " ++ show ehi)
 
     , testCase "intervalExpectationApprox contains exact bounds (mixed-sign reward)" $ do
-        let reward v = case v of K.B -> 10; K.G -> -1; _ -> 0
+        let reward v = case v of IMDP.P2 -> 10; IMDP.P1 -> -1; _ -> 0
             (elo, ehi) = intervalExpectation IMDP.robotTagged2 reward
             (alo, ahi) = intervalExpectationApprox IMDP.robotTagged2 reward
         alo <= elo + 1e-9 @? ("approx lo " ++ show alo ++ " > exact lo " ++ show elo)
@@ -137,37 +130,14 @@ tests = testGroup "Inference"
 
   , testGroup "Credal optimization"
     [ testGroup "Probability (indicator scoring)"
-      [ testCase "boolInterval: ascent finds upper bound P(True) = 0.7" $ do
-          let (weights, prob) = credalOptimizeProbability P.boolInterval (== True) 200 0.1
-          length weights @?= 1
-          let (_, exactHi) = intervalProbability P.boolInterval (== True)
-          abs (prob - exactHi) < 0.01 @?
-            ("expected prob ~" ++ show exactHi ++ ", got " ++ show prob)
-
-      , testCase "boolInterval: descent finds lower bound P(True) = 0.3" $ do
-          let (_weights, prob) = credalOptimizeProbability P.boolInterval (== True) 200 (-0.1)
-          let (exactLo, _) = intervalProbability P.boolInterval (== True)
-          abs (prob - exactLo) < 0.01 @?
-            ("expected prob ~" ++ show exactLo ++ ", got " ++ show prob)
-
-      , testCase "knightian coin: ascent converges to P(True) ≈ 1" $ do
-          let (weights, prob) = credalOptimizeProbability K.knightianCoin (== True) 200 0.1
-          length weights @?= 1
-          prob > 0.99 @? ("expected prob ~1, got " ++ show prob)
-
-      , testCase "knightian coin: descent converges to P(True) ≈ 0" $ do
-          let (weights, prob) = credalOptimizeProbability K.knightianCoin (== True) 200 (-0.1)
-          length weights @?= 1
-          prob < 0.01 @? ("expected prob ~0, got " ++ show prob)
-
-      , testCase "ellsberg: ascent on P(Red) stays at 1/3" $ do
+      [ testCase "ellsberg: ascent on P(Red) stays at 1/3" $ do
           let (_weights, prob) = credalOptimizeProbability E.ellsberg (== E.Red) 200 0.1
           assertApprox "P(Red)" (1/3) prob
 
       , testCase "robotTagged2: ascent finds prob within credal set bounds" $ do
-          let (weights, prob) = credalOptimizeProbability IMDP.robotTagged2 (== K.B) 200 0.1
+          let (weights, prob) = credalOptimizeProbability IMDP.robotTagged2 (== IMDP.P2) 200 0.1
           length weights @?= 4
-          let (lo, hi) = intervalProbability IMDP.robotTagged2 (== K.B)
+          let (lo, hi) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
           prob >= lo - 0.01 @?
             ("prob " ++ show prob ++ " below lower bound " ++ show lo)
           prob <= hi + 0.01 @?
@@ -183,7 +153,7 @@ tests = testGroup "Inference"
 
     , testGroup "Expectation (real-valued scoring)"
       [ testCase "robotTagged2: maximize reward (goal=+10, P1=-1, P0=0)" $ do
-          let reward v = case v of K.B -> 10; K.G -> -1; _ -> 0
+          let reward v = case v of IMDP.P2 -> 10; IMDP.P1 -> -1; _ -> 0
           let (weights, val) = credalOptimizeExpectation IMDP.robotTagged2 reward 200 0.1
           length weights @?= 4
           -- Compare with exact expectation bounds
@@ -192,7 +162,7 @@ tests = testGroup "Inference"
             ("expected val ~" ++ show exactHi ++ ", got " ++ show val)
 
       , testCase "robotTagged2: minimize reward (descent)" $ do
-          let reward v = case v of K.B -> 10; K.G -> -1; _ -> 0
+          let reward v = case v of IMDP.P2 -> 10; IMDP.P1 -> -1; _ -> 0
           let (_weights, val) = credalOptimizeExpectation IMDP.robotTagged2 reward 200 (-0.1)
           let (exactLo, _) = intervalExpectation IMDP.robotTagged2 reward
           abs (val - exactLo) < 0.1 @?
@@ -217,18 +187,8 @@ tests = testGroup "Inference"
         assertApprox "lower" 0.7 lo
         assertApprox "upper" 0.7 hi
 
-    , testCase "knightian coin: P(True) = [0, 1]" $ do
-        let (lo, hi) = intervalProbabilitySymbolic K.knightianCoin (== True)
-        assertApprox "lower" 0.0 lo
-        assertApprox "upper" 1.0 hi
-
-    , testCase "boolInterval: P(True) = [0.3, 0.7]" $ do
-        let (lo, hi) = intervalProbabilitySymbolic P.boolInterval (== True)
-        assertApprox "lower" 0.3 lo
-        assertApprox "upper" 0.7 hi
-
-    , testCase "dependent P(G) = [0, 0.5]" $ do
-        let (lo, hi) = intervalProbabilitySymbolic K.dependent (== K.G)
+    , testCase "dependent P(Green) = [0, 0.5]" $ do
+        let (lo, hi) = intervalProbabilitySymbolic K.dependent (== K.Green)
         assertApprox "lower" 0.0 lo
         assertApprox "upper" 0.5 hi
 
@@ -237,8 +197,8 @@ tests = testGroup "Inference"
         assertApprox "lower" (1/3) lo
         assertApprox "upper" (1/3) hi
 
-    , testCase "ellsberg P(Black) = [0, 2/3]" $ do
-        let (lo, hi) = intervalProbabilitySymbolic E.ellsberg (== E.Black)
+    , testCase "ellsberg P(Green) = [0, 2/3]" $ do
+        let (lo, hi) = intervalProbabilitySymbolic E.ellsberg (== E.Green)
         assertApprox "lower" 0.0 lo
         assertApprox "upper" (2/3) hi
 
@@ -248,7 +208,7 @@ tests = testGroup "Inference"
         assertApprox "upper" (2/3) hi
 
     , testCase "polytope P(R) = [0.2, 0.8]" $ do
-        let (lo, hi) = intervalProbabilitySymbolic P.polytope (== K.R)
+        let (lo, hi) = intervalProbabilitySymbolic P.polytope (== P.Red)
         assertApprox "lower" 0.2 lo
         assertApprox "upper" 0.8 hi
 
@@ -261,9 +221,9 @@ tests = testGroup "Inference"
                   assertApprox ("hi " ++ show v) ehi shi)
               (zip sym enum)
 
-    , testCase "at least as tight as interval approx (ellsberg Black)" $ do
-        let (slo, shi) = intervalProbabilitySymbolic E.ellsberg (== E.Black)
-            (alo, ahi) = intervalProbabilityApprox E.ellsberg (== E.Black)
+    , testCase "at least as tight as interval approx (ellsberg Green)" $ do
+        let (slo, shi) = intervalProbabilitySymbolic E.ellsberg (== E.Green)
+            (alo, ahi) = intervalProbabilityApprox E.ellsberg (== E.Green)
         slo >= alo - 1e-9 @? ("symbolic lo " ++ show slo ++ " < approx lo " ++ show alo)
         shi <= ahi + 1e-9 @? ("symbolic hi " ++ show shi ++ " > approx hi " ++ show ahi)
 

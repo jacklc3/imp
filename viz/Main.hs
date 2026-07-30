@@ -4,10 +4,11 @@ import Data.List (nub)
 import Data.Maybe (fromMaybe)
 import qualified Data.Map.Strict as Map
 
-import Imp.BDD.Builder (runBDDM, bddOrAll)
+import qualified Data.IntMap.Strict as IntMap
+
+import Imp.BDD (VarLabel(..))
 import Imp.DSL (Imp)
-import Imp.BDD.Compile (compile, CompileState(..))
-import Imp.BDD.WMC (weightVars)
+import Imp.BDD.Compile (compile, Compiled(..), Weight(..))
 import Imp.Inference (credalVertices, intervalProbability, intervalExpectation)
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
@@ -26,14 +27,14 @@ main = do
       -- Simplex 1: Original examples (dependent, independent, polytope)
       ---------------------------------------------------------------
       simplex1 = simplexSVG ("R", "G", "B")
-        [ CredalLayer "polytope (interval)" "#2E7D32" (map (toBary3 (K.R, K.G, K.B)) vertsPoly)
-        , CredalLayer "independent (quadrilateral)" "#1565C0" (map (toBary3 (K.R, K.G, K.B)) verts1c)
-        , CredalLayer "dependent (line segment)"  "#C62828" (map (toBary3 (K.R, K.G, K.B)) verts1b)
+        [ CredalLayer "polytope (interval)" "#2E7D32" (map (toBary3 (P.Red, P.Green, P.Blue)) vertsPoly)
+        , CredalLayer "independent (quadrilateral)" "#1565C0" (map (toBary3 (K.Red, K.Green, K.Blue)) verts1c)
+        , CredalLayer "dependent (line segment)"  "#C62828" (map (toBary3 (K.Red, K.Green, K.Blue)) verts1b)
         ]
 
       -- Expectations demo
       (eLo, eHi) = intervalExpectation P.polytope
-                      (\v -> case v of K.R -> 1.0; K.G -> 0.5; K.B -> 0.0)
+                      (\v -> case v of P.Red -> 1.0; P.Green -> 0.5; P.Blue -> 0.0)
 
       ---------------------------------------------------------------
       -- Simplex 2: Iteration (walk1, walk2, walk3)
@@ -43,9 +44,9 @@ main = do
       vertsW3 = credalVertices Iter.walk3
 
       simplex2 = simplexSVG ("0 (R)", "1 (G)", "\x2265 2 (B)")
-        [ CredalLayer ("walk3: 8\x2192" ++ show (nDistinct vertsW3) ++ " distinct") "#6A1B9A" (map (toBary3 (K.R, K.G, K.B)) vertsW3)
-        , CredalLayer ("walk2: 4\x2192" ++ show (nDistinct vertsW2) ++ " distinct") "#1565C0" (map (toBary3 (K.R, K.G, K.B)) vertsW2)
-        , CredalLayer ("walk1: 2\x21922 distinct") "#C62828" (map (toBary3 (K.R, K.G, K.B)) vertsW1)
+        [ CredalLayer ("walk3: 8\x2192" ++ show (nDistinct vertsW3) ++ " distinct") "#6A1B9A" (map (toBary3 (0, 1, 2) . capAt2) vertsW3)
+        , CredalLayer ("walk2: 4\x2192" ++ show (nDistinct vertsW2) ++ " distinct") "#1565C0" (map (toBary3 (0, 1, 2) . capAt2) vertsW2)
+        , CredalLayer ("walk1: 2\x21922 distinct") "#C62828" (map (toBary3 (0, 1, 2) . capAt2) vertsW1)
         ]
 
       ---------------------------------------------------------------
@@ -55,7 +56,7 @@ main = do
       simplex3 = simplexSVG ("0 (R)", "1 (G)", "\x2265 2 (B)")
         [ CredalLayer ("walk3Asym: " ++ show (length vertsW3A) ++ " vertices, "
                         ++ show (nDistinct vertsW3A) ++ " distinct")
-                      "#E65100" (map (toBary3 (K.R, K.G, K.B)) vertsW3A)
+                      "#E65100" (map (toBary3 (0, 1, 2) . capAt2) vertsW3A)
         ]
 
       ---------------------------------------------------------------
@@ -63,7 +64,7 @@ main = do
       ---------------------------------------------------------------
       vertsEll = credalVertices E.ellsberg
       simplex4 = simplexSVG ("Red", "Black", "Yellow")
-        [ CredalLayer "ellsberg (line segment)" "#1565C0" (map (toBary3 (E.Red, E.Black, E.Yellow)) vertsEll)
+        [ CredalLayer "ellsberg (line segment)" "#1565C0" (map (toBary3 (E.Red, E.Green, E.Blue)) vertsEll)
         ]
 
       ---------------------------------------------------------------
@@ -72,23 +73,23 @@ main = do
       vertsR2 = credalVertices IMDP.robot2
       vertsR3 = credalVertices IMDP.robot3
       simplex5 = simplexSVG ("Start (0)", "Mid (1)", "Goal (2)")
-        [ CredalLayer ("robot3: " ++ show (nDistinct vertsR3) ++ " distinct") "#2E7D32" (map (toBary3 (K.R, K.G, K.B)) vertsR3)
-        , CredalLayer ("robot2: " ++ show (nDistinct vertsR2) ++ " distinct") "#C62828" (map (toBary3 (K.R, K.G, K.B)) vertsR2)
+        [ CredalLayer ("robot3: " ++ show (nDistinct vertsR3) ++ " distinct") "#2E7D32" (map (toBary3 (P0, P1, P2)) vertsR3)
+        , CredalLayer ("robot2: " ++ show (nDistinct vertsR2) ++ " distinct") "#C62828" (map (toBary3 (P0, P1, P2)) vertsR2)
         ]
 
       ---------------------------------------------------------------
       -- Ellsberg gamble analysis
       ---------------------------------------------------------------
       (loR, hiR)   = intervalExpectation E.ellsberg (\b -> if b == E.Red then 1 else 0)
-      (loB, hiB)   = intervalExpectation E.ellsberg (\b -> if b == E.Black then 1 else 0)
-      (loRY, hiRY) = intervalExpectation E.ellsberg (\b -> if b == E.Red || b == E.Yellow then 1 else 0)
-      (loBY, hiBY) = intervalExpectation E.ellsberg (\b -> if b == E.Black || b == E.Yellow then 1 else 0)
+      (loB, hiB)   = intervalExpectation E.ellsberg (\b -> if b == E.Green then 1 else 0)
+      (loRY, hiRY) = intervalExpectation E.ellsberg (\b -> if b == E.Red || b == E.Blue then 1 else 0)
+      (loBY, hiBY) = intervalExpectation E.ellsberg (\b -> if b == E.Green || b == E.Blue then 1 else 0)
 
       ---------------------------------------------------------------
       -- Robot expectation analysis
       ---------------------------------------------------------------
-      (loGoal2, hiGoal2) = intervalProbability IMDP.robot2 (== K.B)
-      (loGoal3, hiGoal3) = intervalProbability IMDP.robot3 (== K.B)
+      (loGoal2, hiGoal2) = intervalProbability IMDP.robot2 (== P2)
+      (loGoal3, hiGoal3) = intervalProbability IMDP.robot3 (== P2)
 
       ---------------------------------------------------------------
       -- Build page
@@ -254,8 +255,8 @@ apiSection = unlines
       "Per-value probability bounds: each value with its lower and upper probability."
   , apiRow "credalVertices" "Imp g a &rarr; [[(a, Double)]]"
       "Extreme points of the credal set: one distribution per Knightian valuation."
-  , apiRow "compile" "Imp g a &rarr; ([World a], CompileState)"
-      "Compile to BDD worlds (value, guard) pairs. Exposes BDD manager for custom analysis."
+  , apiRow "compile" "Imp g a &rarr; Compiled a"
+      "Compile to one indicator BDD per return value plus the BDD manager. Exposes everything needed for custom analysis."
   , "</table>"
   ]
 
@@ -271,21 +272,13 @@ showRound3 x = show (fromIntegral (round (x * 1000) :: Int) / 1000 :: Double)
 -- | Compile, OR guards per value, render as SVG.
 mkBddSVG :: (Ord a, Show a) => Imp g a -> String
 mkBddSVG prog =
-  let (worlds, st) = compile prog
-      mgr0 = csMgr st
+  let c = compile prog
       names = Map.fromList
-                [ (vl, name) | (name, vl) <- csKnightVars st ]
+                [ (vl, name) | (name, vl) <- Map.toList (cKnights c) ]
               `Map.union`
               Map.fromList
-                [ (vl, "flip") | vl <- weightVars (csProbWeights st) ]
-      groups = Map.fromListWith (++) [(v, [g]) | (v, g) <- worlds]
-      (eventBDDs, mgr') = runBDDM
-        (mapM (\(v, gs) -> do
-            combined <- bddOrAll gs
-            pure (show v, combined)
-          ) (Map.toList groups))
-        mgr0
-  in bddSVG mgr' names eventBDDs
+                [ (VarLabel v, "flip") | (v, Prob _) <- IntMap.toList (cWeights c) ]
+  in bddSVG (cMgr c) names [ (show v, bdd) | (v, bdd) <- cWorlds c ]
 
 lookupOr0 :: Eq a => a -> [(a, Double)] -> Double
 lookupOr0 k = fromMaybe 0.0 . lookup k
@@ -294,6 +287,10 @@ lookupOr0 k = fromMaybe 0.0 . lookup k
 --   three given outcomes (missing outcomes get probability 0).
 toBary3 :: Eq a => (a, a, a) -> [(a, Double)] -> (Double, Double, Double)
 toBary3 (k1, k2, k3) dist = (lookupOr0 k1 dist, lookupOr0 k2 dist, lookupOr0 k3 dist)
+
+-- | Merge all walk positions >= 2 so the distribution fits a 2-simplex.
+capAt2 :: [(Int, Double)] -> [(Int, Double)]
+capAt2 d = Map.toList (Map.fromListWith (+) [(min 2 k, p) | (k, p) <- d])
 
 -- | Number of distinct distributions (compared by their shown form).
 nDistinct :: Show a => [a] -> Int

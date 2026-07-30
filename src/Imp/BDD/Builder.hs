@@ -2,7 +2,6 @@ module Imp.BDD.Builder
   ( BDDManager(..)
   , BDDM
     -- Manager operations.
-  , runBDDM
   , emptyManager
   , newVar
   , varBDD
@@ -35,22 +34,16 @@ data BDDManager = BDDManager
 emptyManager :: BDDManager
 emptyManager = BDDManager 0 IntMap.empty Map.empty Map.empty 0
 
-newtype BDDM a = BDDM (State BDDManager a)
-  deriving newtype (Functor, Applicative, Monad, MonadState BDDManager)
-
-runBDDM :: BDDM a -> BDDManager -> (a, BDDManager)
-runBDDM (BDDM m) = runState m
+type BDDM = State BDDManager
 
 -- | Allocate a fresh BDD variable and return its positive literal
 --   together with its 'VarLabel'.
 newVar :: BDDM (BDD, VarLabel)
 newVar = do
-  mgr <- get
-  let vl = VarLabel (nextVarId mgr)
-      node = BDDNode vl BDDFalse BDDTrue
-  put mgr { nextVarId = nextVarId mgr + 1 }
-  bdd <- mkNode node
-  return (bdd, vl)
+  v <- VarLabel <$> gets nextVarId
+  modify (\mgr -> mgr { nextVarId = nextVarId mgr + 1 })
+  bdd <- varBDD v
+  return (bdd, v)
 
 -- | Reconstruct the BDD for a variable from its label.
 --   Uses hash-consing, so returns the same BDD as the original newVar call.
@@ -74,22 +67,20 @@ bddOr a b = bddIte a BDDTrue b
 bddAny :: [BDD] -> BDDM BDD
 bddAny []  = return BDDFalse
 bddAny [g] = return g
-bddAny xs  =
-  let n = length xs
-      (l, r) = splitAt (n `div` 2) xs
-  in do
-    lv <- bddAny l
-    rv <- bddAny r
-    bddOr lv rv
+bddAny xs  = do
+  lv <- bddAny l
+  rv <- bddAny r
+  bddOr lv rv
+    where (l, r) = splitAt (length xs `div` 2) xs
 
 -- | If-then-else: the universal BDD operation.
 bddIte :: BDD -> BDD -> BDD -> BDDM BDD
 bddIte f g h
-  | f == BDDTrue  = return g
-  | f == BDDFalse = return h
-  | g == BDDTrue && h == BDDFalse = return f
-  | g == BDDFalse && h == BDDTrue = return (bddNot f)
-  | g == h = return g
+  | f == BDDTrue                   = return g
+  | f == BDDFalse                  = return h
+  | g == BDDTrue  && h == BDDFalse = return f
+  | g == BDDFalse && h == BDDTrue  = return (bddNot f)
+  | g == h                         = return g
   | otherwise = do
       mgr <- get
       case Map.lookup (f, g, h) (iteCache mgr) of
@@ -166,7 +157,7 @@ mkNode node@(BDDNode _ lo hi)
         Just nid -> return $ if comp then BDDComp nid else BDDRef nid
         Nothing  -> do
           let nidInt = nextNodeId mgr
-              nid    = NodeId nidInt
+              nid    = (NodeId nidInt)
           put mgr { nextNodeId = nidInt + 1
                    , nodeTable   = IntMap.insert nidInt node' (nodeTable mgr)
                    , uniqueTable = Map.insert node' nid (uniqueTable mgr)

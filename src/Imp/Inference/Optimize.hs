@@ -4,98 +4,61 @@ module Imp.Inference.Optimize
   ) where
 
 import Data.Bool (bool)
+import Data.List (sortOn)
+import Data.Ord (clamp)
+import qualified Data.Map.Strict as Map
 import qualified Data.Vector as V
 
-import Imp.BDD.Compile (Compiled(..), compileFor, buildWeights)
-import Imp.BDD.WMC
+import Imp.BDD.Compile (compile)
+import Imp.BDD.WMC (Weight(..), wmcBatch)
 import Imp.DSL (Imp)
 import Imp.Semiring
 
--- | Gradient ascent over the Knightian variables to maximize E[f] over
+-- | Create a constant dual number.
+dualConst :: Double -> DualS
+dualConst x = DualS x V.empty
+
+dualWeights :: V.Vector Double -> Weight -> (DualS, DualS)
+dualWeights params w = case w of
+  Prob p   -> (dualConst (1 - p), dualConst p)
+  Knight i -> let p = params V.! i
+                  k = length params
+              in ( DualS (1 - p) (V.generate k (\j -> if j == i then -1 else 0))
+                 , DualS p       (V.generate k (\j -> if j == i then  1 else 0)) )
+
+-- | Gradient ascent over the Knightian variables to maximize expected score over
 --   the credal set.
 --
---   Each Knightian variable has a weight p ∈ [0, 1] representing the
---   probability of it being True.  The program is compiled once, and
---   gradient ascent optimizes these weights using forward-mode AD
---   ('DualS') through the WMC.
---
 --   Returns @(weights, expectation)@ where @weights@ is a list of
---   @(name, weight)@ pairs for each Knightian variable.
+--   @(name, weight)@ pairs for each Knightian variable, in allocation order.
 --
---   Example — find the distribution in the credal set of 'robotTagged2' that
---   maximizes E[reward] where reaching the goal gives +10 and staying
---   at P1 gives −1:
---
---   @
---   let reward v = case v of B -> 10; G -> -1; R -> 0
---   let (weights, val) = credalOptimizeExpectation robotTagged2 reward 200 0.1
---   -- weights = [(\"move1.d1\", p1), (\"move1.d2\", p2), ...]
---   -- val     = E[reward] at those weights
---   @
---
---   Stops early when the squared gradient norm falls below @1e-12@,
---   so @nSteps@ is a maximum iteration count.
+--   Stops early when the gradient magnitude falls below @1e-6@.
 --
 --   Use a negative learning rate for gradient /descent/ (minimization).
 credalOptimizeExpectation :: Ord a
-                          => Imp g a          -- ^ program with Knightian variables
+                          => Imp g a          -- ^ program
                           -> (a -> Double)    -- ^ scoring function
-                          -> Int              -- ^ maximum number of gradient steps
+                          -> Int              -- ^ maximum steps
                           -> Double           -- ^ learning rate
                           -> ([(String, Double)], Double)
-credalOptimizeExpectation prog score nSteps lr =
-  let c = compileFor prog
-      knightNames = map fst (cKnightVars c)
-      nK = length (cKnightVars c)
-      -- Pre-compute scored worlds: each world contributes f(v) * WMC(guard)
-      scoredWorlds = [(score v, g) | (v, g) <- cWorlds c, score v /= 0]
-
-      -- Initial weights: 0.5 for each Knightian variable
-      initParams = V.replicate nK 0.5
-
-      go 0 params = params
+credalOptimizeExpectation prog score steps lr =
+  let (mgr, weights, knights, worlds) = compile prog
+      names = map fst (sortOn snd (Map.toList knights))
+      scale s (DualS e de) = DualS (s * e) (V.map (s *) de)
       go n params =
-        let (_, grad) = evalGrad params
-            gradNorm = V.sum (V.map (\x -> x * x) grad)
-            clamp x = max 0 (min 1 x)
-            params' = V.zipWith (\p g -> clamp (p + lr * g)) params grad
-        in if gradNorm < 1e-12
-           then params
-           else go (n - 1) params'
-
-      -- Build DualS weights: Knightian vars get gradient slots,
-      -- probabilistic vars keep their fixed weights (constant in the gradient).
-      buildDualWeights :: V.Vector Double -> WMCWeights DualS
-      buildDualWeights params = buildWeights
-        (\(RealS wLo, RealS wHi) -> (dualConst wLo, dualConst wHi))
-        (\i -> let p = params V.! i
-               in ( DualS (1 - p) (V.generate nK (\j -> if j == i then -1 else 0))
-                  , dualVar nK i p ))
-        c
-
-      -- Evaluate E[f] and its gradient w.r.t. Knightian weights.
-      -- E[f] = sum_v f(v) * WMC(guard_v)
-      evalGrad :: V.Vector Double -> (Double, V.Vector Double)
-      evalGrad params =
-        let dualWeights = buildDualWeights params
-            -- For each scored world (f(v), guard), compute f(v) * WMC(guard)
-            contributions = [ dualConst fv .*. wmc (cMgr c) dualWeights g
-                            | (fv, g) <- scoredWorlds ]
-            DualS totalE totalGrad = foldl' (.+.) zero contributions
-        in (totalE, if V.null totalGrad then V.replicate nK 0 else totalGrad)
-
-      finalParams = go nSteps initParams
-      (finalVal, _) = evalGrad finalParams
-  in (zip knightNames (V.toList finalParams), finalVal)
+        let DualS e de = sumS [ scale (score v) m
+                              | (v, m) <- wmcBatch (dualWeights params) mgr weights worlds ]
+        in if n <= 0 || V.sum (V.map (\x -> x * x) de) < 1e-12
+             then (zip names (V.toList params), e)
+             else go (n - 1) (V.zipWith (\p dp -> clamp (0, 1) (p + lr * dp)) params de)
+  in go steps (V.replicate (Map.size knights) 0.5)
 
 -- | Gradient ascent over the Knightian variables to maximize P(event).
---   Convenience wrapper around 'credalOptimizeExpectation' with an indicator
---   scoring function.
 credalOptimizeProbability :: Ord a
-                          => Imp g a          -- ^ program with Knightian variables
+                          => Imp g a          -- ^ program
                           -> (a -> Bool)      -- ^ event predicate
-                          -> Int              -- ^ maximum number of gradient steps
+                          -> Int              -- ^ maximum steps
                           -> Double           -- ^ learning rate
                           -> ([(String, Double)], Double)
-credalOptimizeProbability prog predicate nSteps lr =
-  credalOptimizeExpectation prog (bool 0 1 . predicate) nSteps lr
+credalOptimizeProbability prog predicate steps lr =
+  credalOptimizeExpectation prog (bool 0 1 . predicate) steps lr

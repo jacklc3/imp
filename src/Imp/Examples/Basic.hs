@@ -1,5 +1,4 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
-
 module Imp.Examples.Basic where
 
 import Imp
@@ -25,17 +24,3 @@ coinOr = Imp.do
   a <- flip 0.5
   b <- flip 0.5
   Imp.return (a || b)
-
--- | Three-sided "die" from two flips.
-data Color = Red | Blue | Green
-  deriving (Eq, Ord, Show)
-
-threeSided :: Imp '[] Color
-threeSided = Imp.do
-  a <- flip 0.5
-  b <- flip 0.5
-  Imp.return $ case (a, b) of
-    (True,  True)  -> Red
-    (True,  False) -> Blue
-    (False, True)  -> Green
-    (False, False) -> Red

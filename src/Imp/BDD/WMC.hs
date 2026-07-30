@@ -1,74 +1,39 @@
 module Imp.BDD.WMC
-  ( WMCWeights(..)
-  , emptyWeights
-  , setWeight
-  , weightVars
+  ( Weight(..)
   , wmc
   , wmcBatch
-  , wmcM
   ) where
 
-import Control.Monad.State.Strict (StateT, evalStateT, gets, modify', lift)
+import Control.Monad.State.Strict (StateT, evalStateT, gets, modify', lift, runState)
 import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IntMap
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
+import qualified Data.IntMap.Lazy as IML
 
 import Imp.BDD
-import Imp.BDD.Builder (BDDManager, BDDM, runBDDM, lookupNode)
+import Imp.BDD.Builder (BDDManager, BDDM, lookupNode)
 import Imp.Semiring
 
--- | Weight assignment for each variable: maps variable index to
---   a pair @(w_lo, w_hi)@ of branch weights.
-newtype WMCWeights s = WMCWeights { wmcWeights :: IntMap (s, s) }
-  deriving (Show)
+-- | A BDD variable weight.
+data Weight = Prob !Double | Knight !Int
+  deriving (Show, Eq)
 
-emptyWeights :: WMCWeights s
-emptyWeights = WMCWeights IntMap.empty
+-- | Weighted model count of a single BDD.
+wmc :: Semiring s => (Weight -> (s, s)) -> BDDManager -> IntMap Weight -> BDD -> s
+wmc f mgr weights bdd =
+  fst (runState (evalStateT (wmcM (IML.map f weights) bdd) Map.empty) mgr)
 
--- | Set the weight for a variable.
-setWeight :: VarLabel -> (s, s) -> WMCWeights s -> WMCWeights s
-setWeight (VarLabel v) w (WMCWeights m) =
-  WMCWeights (IntMap.insert v w m)
+-- | Weighted model count of labelled BDDs, sharing memo across the batch.
+wmcBatch :: (Semiring s, Traversable t)
+         => (Weight -> (s, s)) -> BDDManager -> IntMap Weight -> t (v, BDD) -> t (v, s)
+wmcBatch f mgr weights ws =
+  fst (runState (evalStateT (traverse (traverse (wmcM (IML.map f weights))) ws) Map.empty) mgr)
 
--- | The variable labels carried by a weight assignment, in ascending
---   (= allocation) order.
-weightVars :: WMCWeights s -> [VarLabel]
-weightVars = map VarLabel . IntMap.keys . wmcWeights
-
--- | Weighted model count of a BDD.
---
---   At each node with variable v, low child l, high child h:
---   @WMC(node) = w_lo * WMC(l) + w_hi * WMC(h)@
---
---   For complemented edges, NOT(if v then hi else lo) is computed as
---   @w_lo(v) * WMC(NOT lo) + w_hi(v) * WMC(NOT hi)@.
-wmc :: Semiring s => BDDManager -> WMCWeights s -> BDD -> s
-wmc mgr weights bdd =
-  let (val, _mgr') = runBDDM (evalStateT (wmcGo weights bdd) Map.empty) mgr
-  in val
-
--- | Batched WMC: share the memo table across a list of BDDs.
---   Saves redundant traversal of shared sub-structure between the BDDs,
---   and avoids rebuilding the memo for each query.
-wmcBatch :: Semiring s => BDDManager -> WMCWeights s -> [BDD] -> [s]
-wmcBatch mgr weights bdds =
-  let (vals, _mgr') = runBDDM (evalStateT (mapM (wmcGo weights) bdds) Map.empty) mgr
-  in vals
-
--- | Monadic WMC: callers thread one 'StateT' memo across many 'wmcM'
---   calls (e.g. via 'lift' alongside conditioning) so work is shared
---   across the conditioned BDDs produced by many Knightian valuations —
---   they share sub-structure thanks to hash-consing.
-wmcM :: Semiring s => WMCWeights s -> BDD -> StateT (Map BDD s) BDDM s
-wmcM = wmcGo
-
--- | Memoised WMC traversal. The memo table lives in a local StateT layer.
-wmcGo :: Semiring s
-      => WMCWeights s -> BDD -> StateT (Map BDD s) BDDM s
-wmcGo _ BDDTrue  = return one
-wmcGo _ BDDFalse = return zero
-wmcGo weights bdd = do
+wmcM :: Semiring s => IntMap (s, s) -> BDD -> StateT (Map BDD s) BDDM s
+wmcM _ BDDTrue  = return one
+wmcM _ BDDFalse = return zero
+wmcM weights bdd = do
   cached <- gets (Map.lookup bdd)
   case cached of
     Just val -> return val
@@ -77,13 +42,9 @@ wmcGo weights bdd = do
       !result <- case mnode of
         Nothing -> return one
         Just node -> do
-          let v = unVarLabel (bddVar node)
-              (wLo, wHi) = case IntMap.lookup v (wmcWeights weights) of
-                    Just wt -> wt
-                    Nothing -> error $ "WMC: no weight for BDD variable " ++ show v
-          loVal <- wmcGo weights (bddLow node)
-          hiVal <- wmcGo weights (bddHigh node)
-          let !r = (wLo .*. loVal) .+. (wHi .*. hiVal)
-          return r
+          let (wLo, wHi) = weights IntMap.! unVarLabel (bddVar node)
+          loVal <- wmcM weights (bddLow node)
+          hiVal <- wmcM weights (bddHigh node)
+          return ((wLo .*. loVal) .+. (wHi .*. hiVal))
       modify' (Map.insert bdd result)
       return result

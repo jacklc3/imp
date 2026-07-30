@@ -6,8 +6,8 @@ module Main where
 
 import GHC.TypeLits (Nat)
 
-import Imp.DSL (Imp, interval, foldN, TagFold)
-import Imp.DSL.Grade (ConcatMapTag, GenNames)
+import Imp.DSL (Imp, interval)
+import Imp.DSL.Combinators (ConcatMapTag, GenNames, TagFold, foldN)
 import Imp.Examples.IMDP (Pos(..), step)
 
 import Bench

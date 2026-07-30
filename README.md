@@ -89,16 +89,16 @@ cabal run imp-bench-ellsberg  # n-way Ellsberg stick-break, N = 2..15
 |--------|-------------|
 | `Imp` | Single-import entry point: custom prelude, DSL combinators, and the inference API |
 | `Imp.DSL` | Graded monad GADT, `flip`, `knight`, `interval`, `observe`, `tag` |
-| `Imp.DSL.Grade` | Type-level machinery: `Merge`, `TagAll`, `GenNames` |
+| `Imp.DSL.Grade` | Type-level grade algebra: `Merge`, `Union`, `TagAll` |
+| `Imp.DSL.Combinators` | Iteration combinators: `mapName`, `intervalMap`, `foldN`, `scanN`, `foldmN` |
 | `Imp.Semiring` | `Semiring` class, `RealS`, `DualS`, `IntervalS` |
 | `Imp.BDD` | Core BDD types |
 | `Imp.BDD.Builder` | Hash-consed BDD manager, ITE/And/Or operations |
 | `Imp.BDD.Compile` | Compilation from `Imp` programs to BDDs |
 | `Imp.BDD.WMC` | Semiring-parametric weighted model counting |
-| `Imp.Inference` | `preciseMarginal`, `marginal`, `intervalProbability`, `credalVertices`, `credalHull` |
+| `Imp.Inference` | `preciseMarginal`, `marginal`, `intervalProbability`, `credalVertices` |
 | `Imp.Inference.Optimize` | Gradient ascent via dual number WMC |
 | `Imp.Inference.Symbolic` | Symbolic WMC |
-| `Imp.ConvexHull` | 2D convex hull (Andrew's monotone chain) |
 
 ## GHC extensions
 

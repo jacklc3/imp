@@ -16,7 +16,7 @@ import qualified Data.Set as Set
 
 import Imp.BDD (BDD(..), BDDNode(..), VarLabel(..), NodeId(..))
 import Imp.BDD.Builder (BDDManager(..))
-import Imp.ConvexHull (convexHull2D)
+
 import Viz.ConvexHull
 
 -- | Look up a node by 'NodeId' in the manager's 'nodeTable' ('IntMap').

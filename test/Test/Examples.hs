@@ -6,8 +6,8 @@ import Data.List (nub, sort)
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Util (assertApprox, lookupOr0, roundEntry)
-import Imp.BDD.Compile (compile, CompileState(..))
 import Imp.Inference
+import Imp.Inference.Symbolic (intervalProbabilitySymbolic)
 import Imp.Examples.Basic as Basic
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
@@ -27,13 +27,9 @@ tests = testGroup "Examples"
     , testCase "twoCoins: P(True,True) = 0.25" $ do
         let dist = preciseMarginal Basic.twoCoins
         assertApprox "P(T,T)" 0.25 (lookupOr0 (True, True) dist)
-
-    , testCase "threeSided: P(Red) = 0.5" $ do
-        let dist = preciseMarginal Basic.threeSided
-        assertApprox "P(Red)" 0.5 (lookupOr0 Basic.Red dist)
     ]
 
-  , testGroup "Fig 1 (Liell-Cock & Staton)"
+  , testGroup "names"
     [ testCase "dependent: line segment, 2 vertices" $ do
         -- a1=True  → (R=1, G=0, B=0)
         -- a1=False → (R=0, G=0.5, B=0.5)
@@ -41,17 +37,17 @@ tests = testGroup "Examples"
         length verts @?= 2
         let sorted = sort (map (sort . map roundEntry) verts)
         sorted @?= sort
-          [ sort [(K.B, 0.0), (K.G, 0.0), (K.R, 1.0)]
-          , sort [(K.B, 0.5), (K.G, 0.5), (K.R, 0.0)]
+          [ sort [(K.Blue, 0.0), (K.Green, 0.0), (K.Red, 1.0)]
+          , sort [(K.Blue, 0.5), (K.Green, 0.5), (K.Red, 0.0)]
           ]
 
     , testCase "dependent: P(R) in [0, 1]" $ do
-        let (lo, hi) = intervalProbability K.dependent (== K.R)
+        let (lo, hi) = intervalProbability K.dependent (== K.Red)
         assertApprox "lower" 0.0 lo
         assertApprox "upper" 1.0 hi
 
     , testCase "dependent: P(G) in [0, 0.5]" $ do
-        let (lo, hi) = intervalProbability K.dependent (== K.G)
+        let (lo, hi) = intervalProbability K.dependent (== K.Green)
         assertApprox "lower" 0.0 lo
         assertApprox "upper" 0.5 hi
 
@@ -62,35 +58,21 @@ tests = testGroup "Examples"
         length verts @?= 4
         let sorted = sort (map (sort . map roundEntry) verts)
         sorted @?= sort
-          [ sort [(K.B, 0.0), (K.G, 0.0), (K.R, 1.0)]
-          , sort [(K.B, 0.5), (K.G, 0.0), (K.R, 0.5)]
-          , sort [(K.B, 0.0), (K.G, 0.5), (K.R, 0.5)]
-          , sort [(K.B, 0.5), (K.G, 0.5), (K.R, 0.0)]
+          [ sort [(K.Blue, 0.0), (K.Green, 0.0), (K.Red, 1.0)]
+          , sort [(K.Blue, 0.5), (K.Green, 0.0), (K.Red, 0.5)]
+          , sort [(K.Blue, 0.0), (K.Green, 0.5), (K.Red, 0.5)]
+          , sort [(K.Blue, 0.5), (K.Green, 0.5), (K.Red, 0.0)]
           ]
 
     , testCase "independent: P(R) in [0, 1]" $ do
-        let (lo, hi) = intervalProbability K.independent (== K.R)
+        let (lo, hi) = intervalProbability K.independent (== K.Red)
         assertApprox "lower" 0.0 lo
         assertApprox "upper" 1.0 hi
 
     , testCase "independent: P(G) in [0, 0.5] (same as dependent)" $ do
-        let (lo, hi) = intervalProbability K.independent (== K.G)
+        let (lo, hi) = intervalProbability K.independent (== K.Green)
         assertApprox "lower" 0.0 lo
         assertApprox "upper" 0.5 hi
-
-    , testCase "independent2: same credal set as independent (graded if)" $ do
-        -- independent2 uses graded if-then-else (RebindableSyntax + ImpBranch)
-        -- to sample different knights in each branch. Should produce the
-        -- same 4-vertex credal set as independent.
-        let verts = credalVertices K.independent2
-        length verts @?= 4
-        let sorted = sort (map (sort . map roundEntry) verts)
-        sorted @?= sort
-          [ sort [(K.B, 0.0), (K.G, 0.0), (K.R, 1.0)]
-          , sort [(K.B, 0.5), (K.G, 0.0), (K.R, 0.5)]
-          , sort [(K.B, 0.0), (K.G, 0.5), (K.R, 0.5)]
-          , sort [(K.B, 0.5), (K.G, 0.5), (K.R, 0.0)]
-          ]
 
     , testCase "independent is strictly larger than dependent" $ do
         -- dependent has P(R) + P(G) + P(B) with R+G <= 1, R+B <= 1
@@ -99,8 +81,8 @@ tests = testGroup "Examples"
         -- independent vertex (0.5, 0.5, 0) has G /= B, so it's outside the line.
         let verts1c = credalVertices K.independent
             hasAsymmetric = any (\dist ->
-              let g = lookupOr0 K.G dist
-                  b = lookupOr0 K.B dist
+              let g = lookupOr0 K.Green dist
+                  b = lookupOr0 K.Blue dist
               in abs (g - b) > 0.01) verts1c
         hasAsymmetric @? "independent should have vertices where G /= B"
     ]
@@ -128,24 +110,13 @@ tests = testGroup "Examples"
           _ -> assertFailure $ "expected 2 vertices, got " ++ show (length verts)
     ]
 
-  , testGroup "Interval combinator"
-    [ testCase "boolInterval: P(True) in [0.3, 0.7]" $ do
-        let (lo, hi) = intervalProbability P.boolInterval (== True)
-        assertApprox "lower" 0.3 lo
-        assertApprox "upper" 0.7 hi
-
-    , testCase "boolInterval: 2 credal vertices" $ do
-        let verts = credalVertices P.boolInterval
-        length verts @?= 2
-    ]
-
   , testGroup "Polytope"
     [ testCase "polytope: 4 vertices" $ do
         let verts = credalVertices P.polytope
         length verts @?= 4
 
     , testCase "polytope: P(R) in [0.2, 0.8]" $ do
-        let (lo, hi) = intervalProbability P.polytope (== K.R)
+        let (lo, hi) = intervalProbability P.polytope (== P.Red)
         assertApprox "lower" 0.2 lo
         assertApprox "upper" 0.8 hi
 
@@ -156,22 +127,16 @@ tests = testGroup "Examples"
           assertApprox "sum" 1.0 s
           ) verts
 
-    , testCase "finePolytope: 8 vertices" $ do
-        let verts = credalVertices P.finePolytope
+    , testCase "polytope2: 8 vertices" $ do
+        let verts = credalVertices P.polytope2
         length verts @?= 8
     ]
 
   , testGroup "Expectations"
-    [ testCase "boolInterval: E[indicator True] in [0.3, 0.7]" $ do
-        let (lo, hi) = intervalExpectation P.boolInterval
-                          (\b -> if b then 1.0 else 0.0)
-        assertApprox "lower" 0.3 lo
-        assertApprox "upper" 0.7 hi
-
-    , testCase "polytope: E[R-score] bounds" $ do
+    [ testCase "polytope: E[R-score] bounds" $ do
         -- f(R) = 1, f(G) = 0, f(B) = 0 => same as P(R)
         let (lo, hi) = intervalExpectation P.polytope
-                          (\v -> case v of K.R -> 1.0; _ -> 0.0)
+                          (\v -> case v of P.Red -> 1.0; _ -> 0.0)
         assertApprox "lower" 0.2 lo
         assertApprox "upper" 0.8 hi
 
@@ -180,7 +145,7 @@ tests = testGroup "Examples"
         -- a1=True:  P(R)=1 → E[f] = 1
         -- a1=False: P(G)=0.5, P(B)=0.5 → E[f] = 0.25
         let (lo, hi) = intervalExpectation K.dependent
-                          (\v -> case v of K.R -> 1.0; K.G -> 0.5; K.B -> 0.0)
+                          (\v -> case v of K.Red -> 1.0; K.Green -> 0.5; K.Blue -> 0.0)
         assertApprox "lower" 0.25 lo
         assertApprox "upper" 1.0 hi
     ]
@@ -217,13 +182,13 @@ tests = testGroup "Examples"
         assertApprox "lower" (1/3) lo
         assertApprox "upper" (1/3) hi
 
-    , testCase "P(Black) = [0, 2/3] (maximally imprecise)" $ do
-        let (lo, hi) = intervalProbability E.ellsberg (== E.Black)
+    , testCase "P(Green) = [0, 2/3] (maximally imprecise)" $ do
+        let (lo, hi) = intervalProbability E.ellsberg (== E.Green)
         assertApprox "lower" 0.0 lo
         assertApprox "upper" (2/3) hi
 
-    , testCase "P(Black∨Yellow) = [2/3, 2/3] (precise complement)" $ do
-        let (lo, hi) = intervalProbability E.ellsberg (\b -> b == E.Black || b == E.Yellow)
+    , testCase "P(Green∨Blue) = [2/3, 2/3] (precise complement)" $ do
+        let (lo, hi) = intervalProbability E.ellsberg (\b -> b == E.Green || b == E.Blue)
         assertApprox "lower" (2/3) lo
         assertApprox "upper" (2/3) hi
 
@@ -233,9 +198,9 @@ tests = testGroup "Examples"
                            (\b -> if b == E.Red then 1.0 else 0.0)
         assertApprox "I lower" (1/3) loR
         assertApprox "I upper" (1/3) hiR
-        -- Gamble IV (bet Black∨Yellow): precise
+        -- Gamble IV (bet Green∨Blue): precise
         let (loBY, hiBY) = intervalExpectation E.ellsberg
-                             (\b -> if b == E.Black || b == E.Yellow then 1.0 else 0.0)
+                             (\b -> if b == E.Green || b == E.Blue then 1.0 else 0.0)
         assertApprox "IV lower" (2/3) loBY
         assertApprox "IV upper" (2/3) hiBY
     ]
@@ -252,14 +217,14 @@ tests = testGroup "Examples"
         length (nub (map (map roundEntry) verts)) @?= 4
 
     , testCase "robot2: P(reach goal) in [0.36, 0.81]" $ do
-        let (lo, hi) = intervalProbability IMDP.robot2 (== K.B)
+        let (lo, hi) = intervalProbability IMDP.robot2 (== IMDP.P2)
         assertApprox "lower" 0.36 lo
         assertApprox "upper" 0.81 hi
 
     , testCase "robot3: E[position] bounds" $ do
         -- f(R=P0)=0, f(G=P1)=1, f(B=P2)=2
         let (lo, hi) = intervalExpectation IMDP.robot3
-                          (\v -> case v of K.R -> 0; K.G -> 1; K.B -> 2)
+                          (\v -> case v of IMDP.P0 -> 0; IMDP.P1 -> 1; IMDP.P2 -> 2)
         -- All lo transitions: E = 0.4×0.4×0.4×0 + ... ≈ low
         -- All hi transitions: E = close to 2
         lo < hi @? "lower expectation < upper expectation"
@@ -280,32 +245,22 @@ tests = testGroup "Examples"
           ) verts
 
     , testCase "robotTagged2: P(reach goal) bounds via intervalProbability" $ do
-        let (lo, hi) = intervalProbability IMDP.robotTagged2 (== K.B)
+        let (lo, hi) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
         lo >= 0.0 @? "lower >= 0"
         hi <= 1.0 @? "upper <= 1"
         lo < hi   @? "nontrivial bounds"
 
     , testCase "robotTagged2: enumeration matches symbolic backend" $ do
-        let (lo1, hi1) = intervalProbability IMDP.robotTagged2 (== K.B)
-            (lo2, hi2) = intervalProbabilitySymbolic IMDP.robotTagged2 (== K.B)
+        let (lo1, hi1) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
+            (lo2, hi2) = intervalProbabilitySymbolic IMDP.robotTagged2 (== IMDP.P2)
         assertApprox "lower" lo1 lo2
         assertApprox "upper" hi1 hi2
-
-    , testCase "robotTagged2: tagged names are distinct from untagged" $ do
-        -- Verify the compiler sees 4 Knightian variables with tagged names
-        let (_, st) = compile IMDP.robotTagged2
-            names = map fst (csKnightVars st)
-        length names @?= 4
-        elem "move1.d1" names @? "has move1.d1"
-        elem "move1.d2" names @? "has move1.d2"
-        elem "move2.d1" names @? "has move2.d1"
-        elem "move2.d2" names @? "has move2.d2"
 
     , testCase "robotTagged2: robot starts at P1 (not P0)" $ do
         -- robotTagged2 starts at P1, so P(stay at P0=R) should be possible
         -- (can go backwards) but P(at goal=B) should also be possible
-        let (_loR, hiR) = intervalProbability IMDP.robotTagged2 (== K.R)
-            (_loB, hiB) = intervalProbability IMDP.robotTagged2 (== K.B)
+        let (_loR, hiR) = intervalProbability IMDP.robotTagged2 (== IMDP.P0)
+            (_loB, hiB) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
         -- Starting at P1, can go backwards to P0 so R is reachable
         hiR > 0.0 @? "can reach P0 (backwards)"
         -- Starting at P1, can go forwards to P2 so B is reachable

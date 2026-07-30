@@ -24,11 +24,11 @@ module Imp.Inference.Symbolic
   , intervalExpectationSymbolic
   ) where
 
-import Data.Bits (testBit, clearBit)
+import Data.Bits (bit, testBit, clearBit)
 import qualified Data.Map.Strict as Map
 
-import Imp.BDD.Compile (Compiled(..), compileFor, chunksOf, buildWeights)
-import Imp.BDD.WMC
+import Imp.BDD.Compile (compile)
+import Imp.BDD.WMC (Weight(..), wmcBatch)
 import Imp.DSL (Imp)
 import Imp.Semiring
 
@@ -36,64 +36,46 @@ import Imp.Semiring
 -- Symbolic WMC: one pass to per-value polynomials
 -- ---------------------------------------------------------------------------
 
--- | Build 'WMCWeights' with 'PolyS' weights.  Probabilistic variables get
---   constant polynomials (their fixed Bernoulli weights); Knightian variable
---   @i@ gets @(1 - p_i, p_i)@, introducing parameter @i@.  Mirrors
---   'Imp.Inference.Optimize'\'s @buildDualWeights@ — the dual-number
---   gradient is the degree-≤1 truncation of this polynomial.
-buildPolyWeights :: Compiled a -> WMCWeights PolyS
-buildPolyWeights = buildWeights
-  (\(RealS wLo, RealS wHi) -> (polyConst wLo, polyConst wHi))
-  (\i -> (polyComplement i, polyVar i))
+-- | The polynomial reading of the variable weights.
+polyWeights :: Weight -> (PolyS, PolyS)
+polyWeights w =
+  let polyConst p = PolyS (if p == 0 then Map.empty else Map.singleton 0 p)
+  in case w of
+    Prob p   -> (polyConst (1 - p), polyConst p)
+    Knight i -> ( PolyS (Map.fromList [(0, 1), (bit i, -1)])
+                , PolyS (Map.singleton (bit i) 1) )
 
--- | Compile a program to per-value polynomials @f_v(p)@, the total-mass
---   polynomial @Z(p) = Σ_v f_v@, and the number of Knightian parameters.
 compilePolys :: Ord a => Imp g a -> ([(a, PolyS)], PolyS, Int)
 compilePolys prog =
-  let c         = compileFor prog
-      nK        = length (cKnightVars c)
-      polyW     = buildPolyWeights c
-      -- Group guards by return value, WMC them all under a shared memo,
-      -- then sum the per-guard polynomials back per value.
-      byVal     = Map.toList (cWorldsByVal c)
-      allGuards = concatMap snd byVal
-      polys     = wmcBatch (cMgr c) polyW allGuards
-      grouped   = chunksOf (map (length . snd) byVal) polys
-      perVal    = zipWith (\(v, _) ps -> (v, sumPolys ps)) byVal grouped
-      total     = sumPolys (map snd perVal)
-  in (perVal, total, nK)
-
-sumPolys :: [PolyS] -> PolyS
-sumPolys = foldl' (.+.) zero
+  let (mgr, weights, knights, worlds) = compile prog
+      perVal = wmcBatch polyWeights mgr weights worlds
+      total  = sumS (map snd perVal)
+  in (perVal, total, Map.size knights)
 
 -- ---------------------------------------------------------------------------
--- Public entry points (mirror Imp.Inference's enumeration-based methods)
+-- Public entry points
 -- ---------------------------------------------------------------------------
 
--- | Exact per-value marginal bounds, computed symbolically.  Agrees with the
---   enumeration-based 'Imp.Inference.marginal' but traverses the BDD once.
+-- | Exact per-value marginal bounds, computed symbolically.
 marginalSymbolic :: Ord a => Imp g a -> [(a, Double, Double)]
 marginalSymbolic prog =
-  let (perVal, total, nK) = compilePolys prog
-  in [ let (lo, hi) = optimizeRatio nK f total in (v, lo, hi)
+  let (perVal, total, k) = compilePolys prog
+  in [ let (lo, hi) = optimizeRatio k f total in (v, lo, hi)
      | (v, f) <- perVal ]
 
 -- | Exact lower and upper probability of an event, computed symbolically.
 intervalProbabilitySymbolic :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)
 intervalProbabilitySymbolic prog predicate =
-  let (perVal, total, nK) = compilePolys prog
-      num = sumPolys [f | (v, f) <- perVal, predicate v]
-  in optimizeRatio nK num total
+  let (perVal, total, k) = compilePolys prog
+      num = sumS [f | (v, f) <- perVal, predicate v]
+  in optimizeRatio k num total
 
--- | Exact lower and upper expectation of a real-valued function, computed
---   symbolically.  Tighter than 'Imp.Inference.intervalExpectationApprox':
---   the adversary's choice is optimized jointly across all return values,
---   not per value.
+-- | Exact lower and upper expectation of a real-valued function, computed symbolically.
 intervalExpectationSymbolic :: Ord a => Imp g a -> (a -> Double) -> (Double, Double)
 intervalExpectationSymbolic prog score =
-  let (perVal, total, nK) = compilePolys prog
-      num = sumPolys [scalePoly (score v) f | (v, f) <- perVal]
-  in optimizeRatio nK num total
+  let (perVal, total, k) = compilePolys prog
+      num = sumS [scalePoly (score v) f | (v, f) <- perVal]
+  in optimizeRatio k num total
 
 -- ---------------------------------------------------------------------------
 -- Branch-and-bound over the parameter box [0,1]^K
@@ -105,13 +87,12 @@ intervalExpectationSymbolic prog score =
 --   enumeration methods discard zero-mass valuations.  Errors if the credal
 --   set is empty (no feasible corner).
 optimizeRatio :: Int -> PolyS -> PolyS -> (Double, Double)
-optimizeRatio nK num den =
-  let free = [0 .. nK - 1]
+optimizeRatio k num den =
+  let free = [0 .. k - 1]
       hiV  = bnbMax free num den (-1 / 0)
-      -- min N/Z = -(max (-N)/Z)
       loV  = negate (bnbMax free (negatePoly num) den (-1 / 0))
   in if isInfinite hiV
-       then error "Imp.Inference.Symbolic: credal set is empty (no feasible Knightian valuation)"
+       then error "No feasible probabilities"
        else (loV, hiV)
 
 -- | Maximize @N/Z@ over the corners reachable by fixing the remaining free
@@ -131,7 +112,7 @@ bnbMax (i : rest) num den inc
 
 -- | Sound upper bound on @N/Z@ over the current sub-box (free parameters in
 --   @[0,1]@), used only for pruning, so looseness costs speed, not
---   correctness.  Returns @+∞@ when @Z@ may vanish (no safe division).
+--   correctness.
 ratioUpperBound :: PolyS -> PolyS -> Double
 ratioUpperBound num den =
   let (_,   nHi) = polyBox num

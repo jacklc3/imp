@@ -13,11 +13,11 @@ newtype VarLabel = VarLabel { unVarLabel :: Int }
 newtype NodeId = NodeId { unNodeId :: Int }
   deriving newtype (Eq, Ord, Show)
 
--- | A BDD pointer wiht complemented edges for O(1) negation.
+-- | A BDD pointer with complemented edges for O(1) negation.
 data BDD
   = BDDTrue
   | BDDFalse
-  | BDDRef  !NodeId   -- ^ positive reference to a node
+  | BDDRef  !NodeId   -- ^ positive reference
   | BDDComp !NodeId   -- ^ complemented reference
   deriving (Eq, Ord, Show)
 

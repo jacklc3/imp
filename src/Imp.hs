@@ -10,14 +10,14 @@
 --     * Unqualified access to the Prelude, the DSL combinators, and the inference API.
 --     * The @Imp.@ qualifier used by @QualifiedDo@ desugaring (@Imp.do@, @Imp.return@, @Imp.>>=@).
 --
---   @RebindableSyntax@ implies @NoImplicitPrelude@, so the Prelude
---   re-exported here takes over cleanly.  Driver code that only runs
---   inference should import 'Imp.Inference' directly.
+--   Driver code that only runs inference should import 'Imp.Inference' directly.
 module Imp
   ( module Prelude
   , module Imp.DSL
   , module Imp.DSL.Combinators
   , module Imp.Inference
+  , module Imp.Inference.Optimize
+  , module Imp.Inference.Symbolic
   ) where
 
 import Prelude hiding (return, (>>=), (>>), flip, fmap)
@@ -51,3 +51,5 @@ import Imp.DSL.Combinators
   , foldmN
   )
 import Imp.Inference
+import Imp.Inference.Optimize
+import Imp.Inference.Symbolic
