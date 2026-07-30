@@ -1,10 +1,5 @@
 {-# OPTIONS_GHC -fno-full-laziness #-}
 {-# LANGUAGE GADTs #-}
-
--- | Shared benchmark pipeline: per-case runner + CSV stdout emission.
---   Each bench main provides a list of 'BenchCase' and a 'BenchConfig',
---   then calls 'runAll'.
-
 module Bench
   ( BenchCase(..)
   , BenchConfig(..)
@@ -20,30 +15,30 @@ import System.Mem (performGC)
 
 import Imp.DSL (Imp)
 import Imp.Inference (intervalProbability, intervalProbabilityApprox)
-import Imp.Inference.Optimize (credalOptimizeProbability)
+import Imp.Inference.Optimize (optimizeProbability)
+import Imp.Inference.Symbolic (intervalProbabilitySymbolic)
 
--- | A single benchmark case: an Imp program labelled by an integer N
---   (number of Knightian choices / steps, used for x-axis labelling
---   and for skipping the exact method past a threshold) plus a predicate.
+-- | A single benchmark case.
 data BenchCase where
   BenchCase :: Ord a => Int -> Imp g a -> (a -> Bool) -> BenchCase
 
--- | Median timing across the three inference methods, in seconds.
---   'brExact' is 'Nothing' when exact enumeration was skipped (see 'bcMaxExactN').
+-- | Median timing across the four inference methods, in seconds.
 data BenchResult = BenchResult
-  { brN      :: Int
-  , brExact  :: Maybe Double
-  , brApprox :: Double
-  , brGrad   :: Double
+  { brN        :: Int
+  , brExact    :: Maybe Double
+  , brSymbolic :: Maybe Double
+  , brApprox   :: Double
+  , brGrad     :: Double
   }
 
 data BenchConfig = BenchConfig
-  { bcReps       :: Int        -- ^ median over this many reps
-  , bcGradSteps  :: Int        -- ^ gradient-descent step count
-  , bcGradLR     :: Double     -- ^ gradient-descent learning rate
-  , bcMaxExactN  :: Maybe Int  -- ^ skip exact enumeration when @N > this@
-  , bcGradBounds :: Bool       -- ^ True: run gradient in both directions for (min, max)
-  , bcGcBetween  :: Bool       -- ^ True: 'performGC' before each timed rep
+  { bcReps         :: Int        -- ^ median over this many reps
+  , bcGradSteps    :: Int        -- ^ gradient-descent step count
+  , bcGradLR       :: Double     -- ^ gradient-descent learning rate
+  , bcMaxExactN    :: Maybe Int  -- ^ skip exact enumeration when @N > this@
+  , bcMaxSymbolicN :: Maybe Int  -- ^ skip symbolic branch-and-bound when @N > this@
+  , bcGradBounds   :: Bool       -- ^ run gradient in both directions
+  , bcGcBetween    :: Bool       -- ^ 'performGC' before each timed rep
   }
 
 -- | Defaults tuned for the Ellsberg-style benches (fast individual reps,
@@ -51,50 +46,53 @@ data BenchConfig = BenchConfig
 --   override 'bcGradSteps', 'bcGradLR', and 'bcGradBounds' to suit.
 defaultConfig :: BenchConfig
 defaultConfig = BenchConfig
-  { bcReps       = 10
-  , bcGradSteps  = 30
-  , bcGradLR     = 0.3
-  , bcMaxExactN  = Just 20
-  , bcGradBounds = True
-  , bcGcBetween  = True
+  { bcReps         = 10
+  , bcGradSteps    = 30
+  , bcGradLR       = 0.3
+  , bcMaxExactN    = Just 20
+  , bcMaxSymbolicN = Just 20
+  , bcGradBounds   = True
+  , bcGcBetween    = True
   }
 
 -- ---------------------------------------------------------------------------
 -- Pipeline
 -- ---------------------------------------------------------------------------
 
--- | Run every case, emitting CSV (header + per-case rows) to stdout in
---   real-time.  This is the entry point each bench main should call.
+-- | Run every case, emitting CSV (header + per-case rows) to stdout in real-time.
 runAll :: BenchConfig -> [BenchCase] -> IO ()
 runAll cfg cs = do
   putStrLn csvHeader
   hFlush stdout
   mapM_ (\c -> runBench cfg c >>= emitCsvRow) cs
 
--- | Run a single benchmark case, timing each of the three inference
+-- | Run a single benchmark case, timing each of the four inference
 --   methods and returning their medians.
 runBench :: BenchConfig -> BenchCase -> IO BenchResult
 runBench cfg (BenchCase n prog predicate) = do
-  let skipExact = maybe False (n >) (bcMaxExactN cfg)
-      steps     = bcGradSteps cfg
-      lr        = bcGradLR cfg
-  tExact  <- if skipExact
-               then return Nothing
-               else Just <$> timeFresh cfg (\() -> intervalProbability prog predicate)
-  tApprox <- timeFresh cfg (\() -> intervalProbabilityApprox prog predicate)
-  tGrad   <- timeFresh cfg $ \() ->
+  let skipExact    = maybe False (n >) (bcMaxExactN cfg)
+      skipSymbolic = maybe False (n >) (bcMaxSymbolicN cfg)
+      steps        = bcGradSteps cfg
+      lr           = bcGradLR cfg
+  tExact    <- if skipExact
+                 then return Nothing
+                 else Just <$> timeFresh cfg (\() -> intervalProbability prog predicate)
+  tSymbolic <- if skipSymbolic
+                 then return Nothing
+                 else Just <$> timeFresh cfg (\() -> intervalProbabilitySymbolic prog predicate)
+  tApprox   <- timeFresh cfg (\() -> intervalProbabilityApprox prog predicate)
+  tGrad     <- timeFresh cfg $ \() ->
     if bcGradBounds cfg
       then gradientBounds steps lr prog predicate
-      else let (_, v) = credalOptimizeProbability prog predicate steps lr
+      else let (_, v) = optimizeProbability prog predicate steps lr
            in (v, v)
-  return (BenchResult n tExact tApprox tGrad)
+  return (BenchResult n tExact tSymbolic tApprox tGrad)
 
--- | Gradient-descent bounds: run credal optimization in both directions,
---   returning @(lower, upper)@.
+-- | Gradient-descent bounds.
 gradientBounds :: Ord a => Int -> Double -> Imp g a -> (a -> Bool) -> (Double, Double)
 gradientBounds nSteps lr prog predicate =
-  let (_, pMax) = credalOptimizeProbability prog predicate nSteps   lr
-      (_, pMin) = credalOptimizeProbability prog predicate nSteps (-lr)
+  let (_, pMax) = optimizeProbability prog predicate nSteps   lr
+      (_, pMin) = optimizeProbability prog predicate nSteps (-lr)
   in (pMin, pMax)
 
 -- ---------------------------------------------------------------------------
@@ -102,9 +100,7 @@ gradientBounds nSteps lr prog predicate =
 -- ---------------------------------------------------------------------------
 
 -- | Median wall-clock time (in seconds) of @bcReps@ fresh evaluations of
---   the supplied nullary function.  The nullary-function shape +
---   @-fno-full-laziness@ at the module level prevents GHC from hoisting
---   the pure expression into a shared CAF.
+--   the supplied nullary function.
 timeFresh :: BenchConfig -> (() -> (Double, Double)) -> IO Double
 timeFresh cfg compute = do
   ts <- replicateM (bcReps cfg) $ do
@@ -137,11 +133,12 @@ median xs =
 csvHeader :: String
 csvHeader = "N,method,time_s"
 
--- | Three CSV rows (one per method) for a single result.
+-- | Four CSV rows (one per method) for a single result.
 emitCsvRow :: BenchResult -> IO ()
 emitCsvRow r = do
   let n = brN r
   putStrLn (show n ++ ",exact,"    ++ maybe "NaN" show (brExact r))
+  putStrLn (show n ++ ",symbolic," ++ maybe "NaN" show (brSymbolic r))
   putStrLn (show n ++ ",interval," ++ show (brApprox r))
   putStrLn (show n ++ ",gradient," ++ show (brGrad r))
   hFlush stdout

@@ -24,11 +24,11 @@ wmc :: Semiring s => (Weight -> (s, s)) -> BDDManager -> IntMap Weight -> BDD ->
 wmc f mgr weights bdd =
   fst (runState (evalStateT (wmcM (IML.map f weights) bdd) Map.empty) mgr)
 
--- | Weighted model count of labelled BDDs, sharing memo across the batch.
+-- | Weighted model count of a batch of BDDs, sharing memo across the batch.
 wmcBatch :: (Semiring s, Traversable t)
-         => (Weight -> (s, s)) -> BDDManager -> IntMap Weight -> t (v, BDD) -> t (v, s)
+         => (Weight -> (s, s)) -> BDDManager -> IntMap Weight -> t BDD -> t s
 wmcBatch f mgr weights ws =
-  fst (runState (evalStateT (traverse (traverse (wmcM (IML.map f weights))) ws) Map.empty) mgr)
+  fst (runState (evalStateT (traverse (wmcM (IML.map f weights)) ws) Map.empty) mgr)
 
 wmcM :: Semiring s => IntMap (s, s) -> BDD -> StateT (Map BDD s) BDDM s
 wmcM _ BDDTrue  = return one

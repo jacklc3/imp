@@ -3,7 +3,6 @@
 module Imp.BDD.Compile
   ( Compiled
   , compile
-  , eventBDD
   ) where
 
 import Control.Monad.Reader
@@ -23,15 +22,14 @@ import Imp.DSL (Imp(..))
 -- | A world: a possible return value paired with its BDD guard.
 type World a = (a, BDD)
 
--- | Compiled program: manager, variable weights, knights by name, and
---   one indicator BDD per value.
-type Compiled a = (BDDManager, IntMap Weight, Map String VarLabel, [World a])
+-- | Compiled program: manager, variable weights, knight variables and index,
+--   and each value's event BDD.
+type Compiled a = (BDDManager, IntMap Weight, Map String Int, Map a BDD)
 
 -- | State accumulated during compilation.
 data CompileState = CompileState
-  { csMgr     :: !BDDManager
-  , csWeights :: !(IntMap Weight)
-  , csKnights :: !(Map String VarLabel)
+  { csWeights :: !(IntMap Weight)
+  , csKnights :: !(Map String (BDD, Int))
   } deriving (Show)
 
 -- | Read-only environment for compilation.
@@ -40,31 +38,22 @@ newtype CompileEnv = CompileEnv
   }
 
 initState :: CompileState
-initState = CompileState emptyManager IntMap.empty Map.empty
+initState = CompileState IntMap.empty Map.empty
 
-type CompileM = ReaderT CompileEnv (State CompileState)
+type CompileM = ReaderT CompileEnv (StateT CompileState BDDM)
 
--- | Compile an Imp program and combine each value's world guards into a
---   single BDD.
+-- | Compile an Imp program and combine each value's world guards into its event BDD.
 compile :: Ord a => Imp g a -> Compiled a
 compile prog =
-  let (worlds, st) = runState (runReaderT (compileM prog) (CompileEnv "")) initState
-      grouped = Map.fromListWith (++) [(v, [g]) | (v, g) <- worlds]
-      (merged, mgr') = runState (traverse bddAny grouped) (csMgr st)
-  in (mgr', csWeights st, csKnights st, Map.toList merged)
-
--- | Indicator BDD of an event.  Also returns the updated manager.
-eventBDD :: (a -> Bool) -> [World a] -> BDDManager -> (BDD, BDDManager)
-eventBDD predicate worlds =
-  runState (bddAny [g | (v, g) <- worlds, predicate v])
+  let comp = runStateT (runReaderT (compileM prog) (CompileEnv "")) initState
+      ((worlds, st), mgr) = runState comp emptyManager
+      guards = Map.fromListWith (++) [(v, [g]) | (v, g) <- worlds]
+      (events, mgr') = runState (traverse bddAny guards) mgr
+  in (mgr', csWeights st, snd <$> csKnights st, events)
 
 -- | Lift a BDD-manager action into the compile monad.
 liftBDDM :: BDDM a -> CompileM a
-liftBDDM bddm = do
-  mgr <- lift (gets csMgr)
-  let (a, mgr') = runState bddm mgr
-  lift $ modify' $ \s -> s { csMgr = mgr' }
-  return a
+liftBDDM = lift . lift
 
 -- | Resolve a (possibly tag-prefixed) Knightian name.
 resolveName :: String -> CompileM String
@@ -76,7 +65,7 @@ resolveName baseName = do
 flipVar :: Double -> CompileM BDD
 flipVar p = do
   (var, varLabel) <- liftBDDM newVar
-  lift $ modify' $ \s -> s
+  modify' $ \s -> s
     { csWeights = IntMap.insert (unVarLabel varLabel) (Prob p) (csWeights s) }
   return var
 
@@ -85,14 +74,15 @@ flipVar p = do
 knightVar :: forall n. KnownSymbol n => CompileM BDD
 knightVar = do
   name <- resolveName (symbolVal (Proxy :: Proxy n))
-  knights <- lift (gets csKnights)
+  knights <- gets csKnights
   case Map.lookup name knights of
-    Just varLabel -> liftBDDM (varBDD varLabel)
+    Just (var, _) -> return var
     Nothing -> do
       (var, varLabel) <- liftBDDM newVar
-      lift $ modify' $ \s -> s
-        { csWeights = IntMap.insert (unVarLabel varLabel) (Knight (Map.size (csKnights s))) (csWeights s)
-        , csKnights = Map.insert name varLabel (csKnights s)
+      let i = Map.size knights
+      modify' $ \s -> s
+        { csWeights = IntMap.insert (unVarLabel varLabel) (Knight i) (csWeights s)
+        , csKnights = Map.insert name (var, i) (csKnights s)
         }
       return var
 

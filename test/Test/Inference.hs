@@ -4,15 +4,13 @@
 module Test.Inference (tests) where
 
 import Prelude hiding (return, (>>=), (>>), flip)
+import qualified Data.Map.Strict as Map
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Util (assertApprox)
 import qualified Imp.DSL as Imp
 import Imp.DSL (Imp, flip, knight)
 import Imp.Inference
-import Imp.Inference.Optimize (credalOptimizeExpectation, credalOptimizeProbability)
-import Imp.Inference.Symbolic
-  ( marginalSymbolic, intervalProbabilitySymbolic, intervalExpectationSymbolic )
 import Imp.Examples.Knightian as K
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
@@ -24,13 +22,13 @@ tests = testGroup "Inference"
   [ testGroup "Precise"
     [ testCase "fair coin: P(True) = 0.5" $ do
         let dist = preciseMarginal (flip 0.5)
-        case lookup True dist of
+        case Map.lookup True dist of
           Just p -> abs (p - 0.5) < 1e-10 @? ("expected 0.5, got " ++ show p)
           Nothing -> assertFailure "True not in distribution"
 
     , testCase "biased coin: P(True) = 0.7" $ do
         let dist = preciseMarginal (flip 0.7)
-        case lookup True dist of
+        case Map.lookup True dist of
           Just p -> abs (p - 0.7) < 1e-10 @? ("expected 0.7, got " ++ show p)
           Nothing -> assertFailure "True not in distribution"
 
@@ -41,7 +39,7 @@ tests = testGroup "Inference"
               b <- flip 0.5
               Imp.return (a && b)
         let dist = preciseMarginal prog
-        case lookup True dist of
+        case Map.lookup True dist of
           Just p -> abs (p - 0.25) < 1e-10 @? ("expected 0.25, got " ++ show p)
           Nothing -> assertFailure "True not in distribution"
     ]
@@ -92,22 +90,19 @@ tests = testGroup "Inference"
       ]
     ]
 
-  -- The *Approx family is a sound outer approximation: its bounds must
-  -- always CONTAIN the exact bounds (they may be looser, never tighter).
   , testGroup "Approximate (sound outer bounds)"
     [ testCase "marginalApprox contains exact marginal bounds (robotTagged2)" $ do
         let exact  = marginal IMDP.robotTagged2
             approx = marginalApprox IMDP.robotTagged2
-        length approx @?= length exact
-        mapM_ (\((v, elo, ehi), (v', alo, ahi)) -> do
-                  v' @?= v
+        Map.keys approx @?= Map.keys exact
+        mapM_ (\(v, ((elo, ehi), (alo, ahi))) -> do
                   alo <= elo + 1e-9 @?
                     ("approx lo " ++ show alo ++ " > exact lo " ++ show elo
                      ++ " for " ++ show v)
                   ahi >= ehi - 1e-9 @?
                     ("approx hi " ++ show ahi ++ " < exact hi " ++ show ehi
                      ++ " for " ++ show v))
-              (zip exact approx)
+              (Map.toList (Map.intersectionWith (,) exact approx))
 
     , testCase "intervalProbabilityApprox contains exact bounds (robotTagged2 goal)" $ do
         let (elo, ehi) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
@@ -131,11 +126,11 @@ tests = testGroup "Inference"
   , testGroup "Credal optimization"
     [ testGroup "Probability (indicator scoring)"
       [ testCase "ellsberg: ascent on P(Red) stays at 1/3" $ do
-          let (_weights, prob) = credalOptimizeProbability E.ellsberg (== E.Red) 200 0.1
+          let (_weights, prob) = optimizeProbability E.ellsberg (== E.Red) 200 0.1
           assertApprox "P(Red)" (1/3) prob
 
       , testCase "robotTagged2: ascent finds prob within credal set bounds" $ do
-          let (weights, prob) = credalOptimizeProbability IMDP.robotTagged2 (== IMDP.P2) 200 0.1
+          let (weights, prob) = optimizeProbability IMDP.robotTagged2 (== IMDP.P2) 200 0.1
           length weights @?= 4
           let (lo, hi) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
           prob >= lo - 0.01 @?
@@ -146,7 +141,7 @@ tests = testGroup "Inference"
             ("ascent should find prob above midpoint, got " ++ show prob)
 
       , testCase "no Knightian vars: returns empty names and exact prob" $ do
-          let (weights, prob) = credalOptimizeProbability (flip 0.6) (== True) 100 0.1
+          let (weights, prob) = optimizeProbability (flip 0.6) (== True) 100 0.1
           length weights @?= 0
           assertApprox "prob" 0.6 prob
       ]
@@ -154,28 +149,27 @@ tests = testGroup "Inference"
     , testGroup "Expectation (real-valued scoring)"
       [ testCase "robotTagged2: maximize reward (goal=+10, P1=-1, P0=0)" $ do
           let reward v = case v of IMDP.P2 -> 10; IMDP.P1 -> -1; _ -> 0
-          let (weights, val) = credalOptimizeExpectation IMDP.robotTagged2 reward 200 0.1
+          let (weights, val) = optimizeExpectation IMDP.robotTagged2 reward 200 0.1
           length weights @?= 4
-          -- Compare with exact expectation bounds
           let (_, exactHi) = intervalExpectation IMDP.robotTagged2 reward
           abs (val - exactHi) < 0.1 @?
             ("expected val ~" ++ show exactHi ++ ", got " ++ show val)
 
       , testCase "robotTagged2: minimize reward (descent)" $ do
           let reward v = case v of IMDP.P2 -> 10; IMDP.P1 -> -1; _ -> 0
-          let (_weights, val) = credalOptimizeExpectation IMDP.robotTagged2 reward 200 (-0.1)
+          let (_weights, val) = optimizeExpectation IMDP.robotTagged2 reward 200 (-0.1)
           let (exactLo, _) = intervalExpectation IMDP.robotTagged2 reward
           abs (val - exactLo) < 0.1 @?
             ("expected val ~" ++ show exactLo ++ ", got " ++ show val)
 
       , testCase "ellsberg: maximize E[bet Red] stays at 1/3" $ do
           let betRed b = if b == E.Red then 1 else 0
-          let (_weights, val) = credalOptimizeExpectation E.ellsberg betRed 200 0.1
+          let (_weights, val) = optimizeExpectation E.ellsberg betRed 200 0.1
           assertApprox "E[bet Red]" (1/3) val
 
       , testCase "no Knightian vars: E[f] is exact" $ do
           let scoreBool b = if b then 10 else 0
-          let (weights, val) = credalOptimizeExpectation (flip 0.6) scoreBool 100 0.1
+          let (weights, val) = optimizeExpectation (flip 0.6) scoreBool 100 0.1
           length weights @?= 0
           assertApprox "E[f]" 6.0 val
       ]
@@ -215,11 +209,11 @@ tests = testGroup "Inference"
     , testCase "matches enumeration on dependent marginals" $ do
         let sym  = marginalSymbolic K.dependent
             enum = marginal K.dependent
-        length sym @?= length enum
-        mapM_ (\((v, slo, shi), (_, elo, ehi)) -> do
+        Map.keys sym @?= Map.keys enum
+        mapM_ (\(v, ((slo, shi), (elo, ehi))) -> do
                   assertApprox ("lo " ++ show v) elo slo
                   assertApprox ("hi " ++ show v) ehi shi)
-              (zip sym enum)
+              (Map.toList (Map.intersectionWith (,) sym enum))
 
     , testCase "at least as tight as interval approx (ellsberg Green)" $ do
         let (slo, shi) = intervalProbabilitySymbolic E.ellsberg (== E.Green)

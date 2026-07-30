@@ -43,7 +43,7 @@ ellsberg = Imp.do
 ```haskell
 -- Per-value marginal bounds (exact enumeration)
 marginal ellsberg
--- [(Red, 0.333, 0.333), (Black, 0.0, 0.667), (Yellow, 0.0, 0.667)]
+-- fromList [(Red,(0.333,0.333)),(Black,(0.0,0.667)),(Yellow,(0.0,0.667))]
 
 -- Lower/upper probability of an event
 intervalProbability ellsberg (== Red)
@@ -60,7 +60,7 @@ fairCoin :: Imp '[] Bool
 fairCoin = flip 0.5
 
 preciseMarginal fairCoin
--- [(False, 0.5), (True, 0.5)]
+-- fromList [(False,0.5),(True,0.5)]
 ```
 
 ## Building and running
@@ -75,12 +75,12 @@ cabal build
 cabal test
 
 # Run the visualization tool (generates index.html with credal set plots and BDD diagrams)
-cabal run imp-viz
+cabal run viz
 open index.html
 
 # Run benchmarks (each emits CSV to stdout: N,method,time_s)
-cabal run imp-bench-robot     # n-step robot IMDP, N = 1..8
-cabal run imp-bench-ellsberg  # n-way Ellsberg stick-break, N = 2..15
+cabal run bench-robot     # n-step robot IMDP, N = 1..8
+cabal run bench-ellsberg  # n-way Ellsberg stick-break, N = 2..15
 ```
 
 ## Modules
@@ -157,13 +157,12 @@ trajectory = scanN @5 @"step" dynamics startPos step
 | `marginalApprox` | Sound outer approximation via interval WMC | O(\|BDD\|) |
 | `intervalProbabilityApprox` | Sound outer approximation of P(event) | O(\|BDD\|) |
 | `intervalExpectationApprox` | Sound outer approximation of E[f] | O(\|BDD\|) |
-| `marginalSymbolic` | Exact per-value bounds via symbolic WMC (single BDD pass) | O(\|BDD\|) + pruned corner search |
-| `intervalProbabilitySymbolic` | Exact lower/upper P(event) via symbolic WMC | O(\|BDD\|) + pruned corner search |
-| `intervalExpectationSymbolic` | Exact lower/upper E[f] via symbolic WMC | O(\|BDD\|) + pruned corner search |
+| `marginalSymbolic` | Exact per-value bounds via symbolic WMC (single BDD pass) | O(\|BDD\|) + corner search |
+| `intervalProbabilitySymbolic` | Exact lower/upper P(event) via symbolic WMC | O(\|BDD\|) + corner search |
+| `intervalExpectationSymbolic` | Exact lower/upper E[f] via symbolic WMC | O(\|BDD\|) + corner search |
 | `credalVertices` | All extreme distributions in the credal set | O(2^k x \|BDD\|) |
-| `credalHull` | Extreme points of the credal set (3 outcomes); deduplicated vertices otherwise | O(2^k x \|BDD\|) |
-| `credalOptimizeProbability` | Gradient-based optimization over the credal set | iterative |
-| `credalOptimizeExpectation` | Gradient-based optimization of expectations | iterative |
+| `optimizeProbability` | Gradient-based optimization over the credal set | iterative |
+| `optimizeExpectation` | Gradient-based optimization of expectations | iterative |
 
 Where *k* = number of Knightian variables.
 

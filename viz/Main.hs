@@ -1,14 +1,14 @@
 module Main where
 
 import Data.List (nub)
-import Data.Maybe (fromMaybe)
 import qualified Data.Map.Strict as Map
 
 import qualified Data.IntMap.Strict as IntMap
 
 import Imp.BDD (VarLabel(..))
 import Imp.DSL (Imp)
-import Imp.BDD.Compile (compile, Compiled(..), Weight(..))
+import Imp.BDD.Compile (compile)
+import Imp.BDD.WMC (Weight(..))
 import Imp.Inference (credalVertices, intervalProbability, intervalExpectation)
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
@@ -245,18 +245,18 @@ apiSection = unlines
   , "  interval-valued probabilities, lower/upper expectations, or credal set vertices.</p>"
   , "<table class=\"api\">"
   , "  <tr><th>Function</th><th>Type</th><th>Description</th></tr>"
-  , apiRow "preciseMarginal" "Imp '[] a &rarr; [(a, Double)]"
+  , apiRow "preciseMarginal" "Imp '[] a &rarr; Map a Double"
       "Exact marginal distribution. Requires empty grade (no Knightian choices)."
   , apiRow "intervalProbability" "Imp g a &rarr; (a &rarr; Bool) &rarr; (Double, Double)"
       "Lower and upper probability of an event. Enumerates 2<sup>|g|</sup> Knightian valuations."
   , apiRow "intervalExpectation" "Imp g a &rarr; (a &rarr; Double) &rarr; (Double, Double)"
       "Lower and upper expectation of a real-valued function <em>f</em>. The function can take any real values, not just [0,1]."
-  , apiRow "marginal" "Imp g a &rarr; [(a, Double, Double)]"
+  , apiRow "marginal" "Imp g a &rarr; Map a (Double, Double)"
       "Per-value probability bounds: each value with its lower and upper probability."
-  , apiRow "credalVertices" "Imp g a &rarr; [[(a, Double)]]"
+  , apiRow "credalVertices" "Imp g a &rarr; [Map a Double]"
       "Extreme points of the credal set: one distribution per Knightian valuation."
   , apiRow "compile" "Imp g a &rarr; Compiled a"
-      "Compile to one indicator BDD per return value plus the BDD manager. Exposes everything needed for custom analysis."
+      "Compile to one event BDD per return value plus the BDD manager. Exposes everything needed for custom analysis."
   , "</table>"
   ]
 
@@ -269,32 +269,35 @@ apiRow name sig desc =
 showRound3 :: Double -> String
 showRound3 x = show (fromIntegral (round (x * 1000) :: Int) / 1000 :: Double)
 
--- | Compile, OR guards per value, render as SVG.
+-- | Compile to one event BDD per value, render as SVG.
 mkBddSVG :: (Ord a, Show a) => Imp g a -> String
 mkBddSVG prog =
-  let c = compile prog
-      names = Map.fromList
-                [ (vl, name) | (name, vl) <- Map.toList (cKnights c) ]
-              `Map.union`
-              Map.fromList
-                [ (VarLabel v, "flip") | (v, Prob _) <- IntMap.toList (cWeights c) ]
-  in bddSVG (cMgr c) names [ (show v, bdd) | (v, bdd) <- cWorlds c ]
-
-lookupOr0 :: Eq a => a -> [(a, Double)] -> Double
-lookupOr0 k = fromMaybe 0.0 . lookup k
+  let (mgr, weights, knights, events) = compile prog
+      knightName = IntMap.fromList [ (i, name) | (name, i) <- Map.toList knights ]
+      names = Map.fromList $
+        [ (VarLabel k, knightName IntMap.! i) | (k, Knight i) <- IntMap.toList weights ] ++
+        [ (VarLabel k, "flip") | (k, Prob _) <- IntMap.toList weights ]
+  in bddSVG mgr names [ (show v, bdd) | (v, bdd) <- Map.toList events ]
 
 -- | Project a distribution onto barycentric coordinates for the
 --   three given outcomes (missing outcomes get probability 0).
-toBary3 :: Eq a => (a, a, a) -> [(a, Double)] -> (Double, Double, Double)
-toBary3 (k1, k2, k3) dist = (lookupOr0 k1 dist, lookupOr0 k2 dist, lookupOr0 k3 dist)
+toBary3 :: Ord a => (a, a, a) -> Map.Map a Double -> (Double, Double, Double)
+toBary3 (k1, k2, k3) dist =
+  ( Map.findWithDefault 0 k1 dist
+  , Map.findWithDefault 0 k2 dist
+  , Map.findWithDefault 0 k3 dist )
 
 -- | Merge all walk positions >= 2 so the distribution fits a 2-simplex.
-capAt2 :: [(Int, Double)] -> [(Int, Double)]
-capAt2 d = Map.toList (Map.fromListWith (+) [(min 2 k, p) | (k, p) <- d])
+capAt2 :: Map.Map Int Double -> Map.Map Int Double
+capAt2 = Map.mapKeysWith (+) (min 2)
 
--- | Number of distinct distributions (compared by their shown form).
-nDistinct :: Show a => [a] -> Int
-nDistinct = length . nub . map show
+-- | Round a distribution's probabilities to 3 decimal places for comparison.
+roundDist :: Map.Map a Double -> Map.Map a Double
+roundDist = fmap (\v -> fromIntegral (round (v * 1000) :: Int) / 1000)
+
+-- | Number of distinct distributions, up to rounding.
+nDistinct :: Ord a => [Map.Map a Double] -> Int
+nDistinct = length . nub . map roundDist
 
 --------------------------------------------------------------
 -- Syntax-highlighted source snippets (Catppuccin Mocha theme)

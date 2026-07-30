@@ -16,8 +16,6 @@ module Imp
   , module Imp.DSL
   , module Imp.DSL.Combinators
   , module Imp.Inference
-  , module Imp.Inference.Optimize
-  , module Imp.Inference.Symbolic
   ) where
 
 import Prelude hiding (return, (>>=), (>>), flip, fmap)
@@ -51,5 +49,3 @@ import Imp.DSL.Combinators
   , foldmN
   )
 import Imp.Inference
-import Imp.Inference.Optimize
-import Imp.Inference.Symbolic

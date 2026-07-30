@@ -4,7 +4,6 @@ module Imp.BDD.Builder
     -- Manager operations.
   , emptyManager
   , newVar
-  , varBDD
   , lookupNode
     -- BDD operations.
   , bddNot
@@ -42,13 +41,8 @@ newVar :: BDDM (BDD, VarLabel)
 newVar = do
   v <- VarLabel <$> gets nextVarId
   modify (\mgr -> mgr { nextVarId = nextVarId mgr + 1 })
-  bdd <- varBDD v
+  bdd <- mkNode (BDDNode v BDDFalse BDDTrue)
   return (bdd, v)
-
--- | Reconstruct the BDD for a variable from its label.
---   Uses hash-consing, so returns the same BDD as the original newVar call.
-varBDD :: VarLabel -> BDDM BDD
-varBDD v = mkNode (BDDNode v BDDFalse BDDTrue)
 
 -- | Negate a BDD in O(1) via complemented edges.
 bddNot :: BDD -> BDD
@@ -68,12 +62,12 @@ bddAny :: [BDD] -> BDDM BDD
 bddAny []  = return BDDFalse
 bddAny [g] = return g
 bddAny xs  = do
+  let (l, r) = splitAt (length xs `div` 2) xs
   lv <- bddAny l
   rv <- bddAny r
   bddOr lv rv
-    where (l, r) = splitAt (length xs `div` 2) xs
 
--- | If-then-else: the universal BDD operation.
+-- | BDD if-then-else terminal cases and memoisation.
 bddIte :: BDD -> BDD -> BDD -> BDDM BDD
 bddIte f g h
   | f == BDDTrue                   = return g
@@ -82,42 +76,30 @@ bddIte f g h
   | g == BDDFalse && h == BDDTrue  = return (bddNot f)
   | g == h                         = return g
   | otherwise = do
-      mgr <- get
-      case Map.lookup (f, g, h) (iteCache mgr) of
+      cached <- gets (Map.lookup (f, g, h) . iteCache)
+      case cached of
         Just result -> return result
         Nothing -> do
-          result <- bddIteInner f g h
+          result <- bddIteExpand f g h
           modify' $ \s -> s { iteCache = Map.insert (f, g, h) result (iteCache s) }
           return result
 
-bddIteInner :: BDD -> BDD -> BDD -> BDDM BDD
-bddIteInner f g h = do
-  topV <- minTopVar [f, g, h]
-  lo <- do
-    fl <- bddRestrict f topV False
-    gl <- bddRestrict g topV False
-    hl <- bddRestrict h topV False
-    bddIte fl gl hl
-  hi <- do
-    fh <- bddRestrict f topV True
-    gh <- bddRestrict g topV True
-    hh <- bddRestrict h topV True
-    bddIte fh gh hh
+-- | Shannon expansion on the topmost variable.
+bddIteExpand :: BDD -> BDD -> BDD -> BDDM BDD
+bddIteExpand f g h = do
+  nf <- lookupNode f
+  ng <- lookupNode g
+  nh <- lookupNode h
+  -- f is never constant here, so at least one node exists.
+  let topV = minimum [bddVar n | Just n <- [nf, ng, nh]]
+      cofactor branch bdd node = case node of
+        Just n | bddVar n == topV -> if branch then bddHigh n else bddLow n
+        _                         -> bdd
+  lo <- bddIte (cofactor False f nf) (cofactor False g ng) (cofactor False h nh)
+  hi <- bddIte (cofactor True  f nf) (cofactor True  g ng) (cofactor True  h nh)
   if lo == hi
     then return lo
     else mkNode (BDDNode topV lo hi)
-
--- | Get the top variable of a BDD, if it is not a constant.
-getTopVar :: BDD -> BDDM (Maybe VarLabel)
-getTopVar bdd = fmap bddVar <$> lookupNode bdd
-
--- | Find the minimum (topmost) variable across non-constant BDDs.
-minTopVar :: [BDD] -> BDDM VarLabel
-minTopVar bdds = do
-  vars <- mapM getTopVar bdds
-  case [v | Just v <- vars] of
-    []  -> error "minTopVar: all constants"
-    vs  -> return (minimum vs)
 
 -- | Restrict a BDD by fixing a variable to True or False.
 bddRestrict :: BDD -> VarLabel -> Bool -> BDDM BDD
@@ -148,25 +130,19 @@ lookupNode (BDDComp (NodeId n)) = do
 
 -- | Hash-consed node creation with complemented-edge normalization.
 mkNode :: BDDNode -> BDDM BDD
-mkNode node@(BDDNode _ lo hi)
+mkNode node@(BDDNode v lo hi)
   | lo == hi = return lo
+  -- Normalize nodes to never have a complemented low edge.
+  | BDDComp _ <- lo = bddNot <$> mkNode (BDDNode v (bddNot lo) (bddNot hi))
   | otherwise = do
-      let (node', comp) = normalize node
       mgr <- get
-      case Map.lookup node' (uniqueTable mgr) of
-        Just nid -> return $ if comp then BDDComp nid else BDDRef nid
+      case Map.lookup node (uniqueTable mgr) of
+        Just nid -> return (BDDRef nid)
         Nothing  -> do
           let nidInt = nextNodeId mgr
-              nid    = (NodeId nidInt)
-          put mgr { nextNodeId = nidInt + 1
-                   , nodeTable   = IntMap.insert nidInt node' (nodeTable mgr)
-                   , uniqueTable = Map.insert node' nid (uniqueTable mgr)
-                   }
-          return $ if comp then BDDComp nid else BDDRef nid
-
--- | Complemented-edge normalization: the low edge is never complemented.
-normalize :: BDDNode -> (BDDNode, Bool)
-normalize node@(BDDNode v lo hi) =
-  case lo of
-    BDDComp _ -> (BDDNode v (bddNot lo) (bddNot hi), True)
-    _         -> (node, False)
+              nid    = NodeId nidInt
+          put mgr { nextNodeId  = nidInt + 1
+                  , nodeTable   = IntMap.insert nidInt node (nodeTable mgr)
+                  , uniqueTable = Map.insert node nid (uniqueTable mgr)
+                  }
+          return (BDDRef nid)

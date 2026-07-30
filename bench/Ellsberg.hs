@@ -4,7 +4,8 @@
 {-# LANGUAGE RebindableSyntax #-}
 {-# LANGUAGE UndecidableInstances #-}
 
--- | n-way Ellsberg stick-break-chain benchmark.
+-- | An n-way Ellsberg stick-break-chain benchmark.
+
 module Main where
 
 import qualified Imp

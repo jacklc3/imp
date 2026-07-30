@@ -18,6 +18,8 @@ library
     Imp.DSL.Combinators
     Imp.DSL.Grade
     Imp.Inference
+    Imp.Inference.Approx
+    Imp.Inference.Enumerate
     Imp.Inference.Optimize
     Imp.Inference.Symbolic
     Imp.Examples.Basic
@@ -42,7 +44,7 @@ library
   ghc-options: -Wall
 
 -- Development aid: renders credal sets and BDDs to index.html.
-executable imp-viz
+executable viz
   hs-source-dirs: viz
   main-is: Main.hs
   other-modules:
@@ -56,7 +58,7 @@ executable imp-viz
   ghc-options: -Wall
 
 -- Shared benchmark pipeline (timing, runner, formatting).
-common imp-bench-common
+common bench-common
   hs-source-dirs: bench
   build-depends:
     base,
@@ -69,20 +71,20 @@ common imp-bench-common
     TypeFamilies
   ghc-options: -Wall -O2
 
-executable imp-bench-robot
-  import: imp-bench-common
+executable bench-robot
+  import: bench-common
   main-is: Robot.hs
   other-modules: Bench
 
-executable imp-bench-ellsberg
-  import: imp-bench-common
+executable bench-ellsberg
+  import: bench-common
   main-is: Ellsberg.hs
   other-modules: Bench
 
-test-suite imp-test
+test-suite test
   type: exitcode-stdio-1.0
   hs-source-dirs: test
-  main-is: Spec.hs
+  main-is: Main.hs
   other-modules:
     Test.BDD
     Test.Inference

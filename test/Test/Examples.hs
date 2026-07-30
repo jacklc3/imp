@@ -3,11 +3,11 @@
 module Test.Examples (tests) where
 
 import Data.List (nub, sort)
+import qualified Data.Map.Strict as Map
 import Test.Tasty
 import Test.Tasty.HUnit
-import Test.Util (assertApprox, lookupOr0, roundEntry)
+import Test.Util (assertApprox, lookupOr0, roundDist)
 import Imp.Inference
-import Imp.Inference.Symbolic (intervalProbabilitySymbolic)
 import Imp.Examples.Basic as Basic
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
@@ -31,14 +31,11 @@ tests = testGroup "Examples"
 
   , testGroup "names"
     [ testCase "dependent: line segment, 2 vertices" $ do
-        -- a1=True  → (R=1, G=0, B=0)
-        -- a1=False → (R=0, G=0.5, B=0.5)
         let verts = credalVertices K.dependent
         length verts @?= 2
-        let sorted = sort (map (sort . map roundEntry) verts)
-        sorted @?= sort
-          [ sort [(K.Blue, 0.0), (K.Green, 0.0), (K.Red, 1.0)]
-          , sort [(K.Blue, 0.5), (K.Green, 0.5), (K.Red, 0.0)]
+        sort (map roundDist verts) @?= sort
+          [ Map.fromList [(K.Blue, 0.0), (K.Green, 0.0), (K.Red, 1.0)]
+          , Map.fromList [(K.Blue, 0.5), (K.Green, 0.5), (K.Red, 0.0)]
           ]
 
     , testCase "dependent: P(R) in [0, 1]" $ do
@@ -52,16 +49,13 @@ tests = testGroup "Examples"
         assertApprox "upper" 0.5 hi
 
     , testCase "independent: quadrilateral, 4 vertices" $ do
-        -- (T,T) → (1, 0, 0), (T,F) → (0.5, 0, 0.5)
-        -- (F,T) → (0.5, 0.5, 0), (F,F) → (0, 0.5, 0.5)
         let verts = credalVertices K.independent
         length verts @?= 4
-        let sorted = sort (map (sort . map roundEntry) verts)
-        sorted @?= sort
-          [ sort [(K.Blue, 0.0), (K.Green, 0.0), (K.Red, 1.0)]
-          , sort [(K.Blue, 0.5), (K.Green, 0.0), (K.Red, 0.5)]
-          , sort [(K.Blue, 0.0), (K.Green, 0.5), (K.Red, 0.5)]
-          , sort [(K.Blue, 0.5), (K.Green, 0.5), (K.Red, 0.0)]
+        sort (map roundDist verts) @?= sort
+          [ Map.fromList [(K.Blue, 0.0), (K.Green, 0.0), (K.Red, 1.0)]
+          , Map.fromList [(K.Blue, 0.5), (K.Green, 0.0), (K.Red, 0.5)]
+          , Map.fromList [(K.Blue, 0.0), (K.Green, 0.5), (K.Red, 0.5)]
+          , Map.fromList [(K.Blue, 0.5), (K.Green, 0.5), (K.Red, 0.0)]
           ]
 
     , testCase "independent: P(R) in [0, 1]" $ do
@@ -75,10 +69,6 @@ tests = testGroup "Examples"
         assertApprox "upper" 0.5 hi
 
     , testCase "independent is strictly larger than dependent" $ do
-        -- dependent has P(R) + P(G) + P(B) with R+G <= 1, R+B <= 1
-        -- but independent can have (R=0.5, G=0.5, B=0) which is NOT on the line segment
-        -- The line segment from (1,0,0) to (0,0.5,0.5) has G = B always.
-        -- independent vertex (0.5, 0.5, 0) has G /= B, so it's outside the line.
         let verts1c = credalVertices K.independent
             hasAsymmetric = any (\dist ->
               let g = lookupOr0 K.Green dist
@@ -122,10 +112,7 @@ tests = testGroup "Examples"
 
     , testCase "polytope: all probabilities sum to 1" $ do
         let verts = credalVertices P.polytope
-        mapM_ (\dist -> do
-          let s = sum [p | (_, p) <- dist]
-          assertApprox "sum" 1.0 s
-          ) verts
+        mapM_ (\dist -> assertApprox "sum" 1.0 (sum dist)) verts
 
     , testCase "polytope2: 8 vertices" $ do
         let verts = credalVertices P.polytope2
@@ -134,16 +121,12 @@ tests = testGroup "Examples"
 
   , testGroup "Expectations"
     [ testCase "polytope: E[R-score] bounds" $ do
-        -- f(R) = 1, f(G) = 0, f(B) = 0 => same as P(R)
         let (lo, hi) = intervalExpectation P.polytope
                           (\v -> case v of P.Red -> 1.0; _ -> 0.0)
         assertApprox "lower" 0.2 lo
         assertApprox "upper" 0.8 hi
 
     , testCase "dependent: E[uniform score] in [1/3, 2/3]" $ do
-        -- f(R) = 1, f(G) = 0.5, f(B) = 0
-        -- a1=True:  P(R)=1 → E[f] = 1
-        -- a1=False: P(G)=0.5, P(B)=0.5 → E[f] = 0.25
         let (lo, hi) = intervalExpectation K.dependent
                           (\v -> case v of K.Red -> 1.0; K.Green -> 0.5; K.Blue -> 0.0)
         assertApprox "lower" 0.25 lo
@@ -154,22 +137,22 @@ tests = testGroup "Examples"
     [ testCase "walk1: 2 valuations, 2 distinct vertices" $ do
         let verts = credalVertices Iter.walk1
         length verts @?= 2
-        length (nub (map (map roundEntry) verts)) @?= 2
+        length (nub (map roundDist verts)) @?= 2
 
     , testCase "walk2: 4 valuations, 3 distinct (symmetric collapse)" $ do
         let verts = credalVertices Iter.walk2
         length verts @?= 4
-        length (nub (map (map roundEntry) verts)) @?= 3
+        length (nub (map roundDist verts)) @?= 3
 
     , testCase "walk3: 8 valuations, 4 distinct (symmetric collapse)" $ do
         let verts = credalVertices Iter.walk3
         length verts @?= 8
-        length (nub (map (map roundEntry) verts)) @?= 4
+        length (nub (map roundDist verts)) @?= 4
 
     , testCase "walk3Asym: 8 valuations, 8 distinct (asymmetry breaks collapse)" $ do
         let verts = credalVertices Iter.walk3Asym
         length verts @?= 8
-        length (nub (map (map roundEntry) verts)) @?= 8
+        length (nub (map roundDist verts)) @?= 8
     ]
 
   , testGroup "Ellsberg paradox"
@@ -193,12 +176,10 @@ tests = testGroup "Examples"
         assertApprox "upper" (2/3) hi
 
     , testCase "ambiguity aversion: known gambles have precise expectations" $ do
-        -- Gamble I (bet Red): precise
         let (loR, hiR) = intervalExpectation E.ellsberg
                            (\b -> if b == E.Red then 1.0 else 0.0)
         assertApprox "I lower" (1/3) loR
         assertApprox "I upper" (1/3) hiR
-        -- Gamble IV (bet Green∨Blue): precise
         let (loBY, hiBY) = intervalExpectation E.ellsberg
                              (\b -> if b == E.Green || b == E.Blue then 1.0 else 0.0)
         assertApprox "IV lower" (2/3) loBY
@@ -209,12 +190,12 @@ tests = testGroup "Examples"
     [ testCase "robot2: 4 valuations, 3 distinct" $ do
         let verts = credalVertices IMDP.robot2
         length verts @?= 4
-        length (nub (map (map roundEntry) verts)) @?= 3
+        length (nub (map roundDist verts)) @?= 3
 
     , testCase "robot3: 8 valuations, 4 distinct" $ do
         let verts = credalVertices IMDP.robot3
         length verts @?= 8
-        length (nub (map (map roundEntry) verts)) @?= 4
+        length (nub (map roundDist verts)) @?= 4
 
     , testCase "robot2: P(reach goal) in [0.36, 0.81]" $ do
         let (lo, hi) = intervalProbability IMDP.robot2 (== IMDP.P2)
@@ -222,11 +203,8 @@ tests = testGroup "Examples"
         assertApprox "upper" 0.81 hi
 
     , testCase "robot3: E[position] bounds" $ do
-        -- f(R=P0)=0, f(G=P1)=1, f(B=P2)=2
         let (lo, hi) = intervalExpectation IMDP.robot3
                           (\v -> case v of IMDP.P0 -> 0; IMDP.P1 -> 1; IMDP.P2 -> 2)
-        -- All lo transitions: E = 0.4×0.4×0.4×0 + ... ≈ low
-        -- All hi transitions: E = close to 2
         lo < hi @? "lower expectation < upper expectation"
         lo > 0.5 @? "lower expectation > 0.5 (robot makes some progress)"
         hi < 2.0 @? "upper expectation < 2 (not certain to reach goal)"
@@ -239,10 +217,7 @@ tests = testGroup "Examples"
 
     , testCase "robotTagged2: all probabilities sum to 1" $ do
         let verts = credalVertices IMDP.robotTagged2
-        mapM_ (\dist -> do
-          let s = sum [p | (_, p) <- dist]
-          assertApprox "sum" 1.0 s
-          ) verts
+        mapM_ (\dist -> assertApprox "sum" 1.0 (sum dist)) verts
 
     , testCase "robotTagged2: P(reach goal) bounds via intervalProbability" $ do
         let (lo, hi) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
@@ -257,13 +232,9 @@ tests = testGroup "Examples"
         assertApprox "upper" hi1 hi2
 
     , testCase "robotTagged2: robot starts at P1 (not P0)" $ do
-        -- robotTagged2 starts at P1, so P(stay at P0=R) should be possible
-        -- (can go backwards) but P(at goal=B) should also be possible
         let (_loR, hiR) = intervalProbability IMDP.robotTagged2 (== IMDP.P0)
             (_loB, hiB) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
-        -- Starting at P1, can go backwards to P0 so R is reachable
         hiR > 0.0 @? "can reach P0 (backwards)"
-        -- Starting at P1, can go forwards to P2 so B is reachable
         hiB > 0.0 @? "can reach P2 (forwards)"
     ]
   ]

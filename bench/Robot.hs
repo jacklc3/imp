@@ -1,7 +1,7 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Robot IMDP benchmark: an n-step robot on @{0, 1, 2}@ where each
---   step moves right with probability in @[0.6, 0.9]@.
+-- | An n-step robot IMDP benchmark.
+
 module Main where
 
 import GHC.TypeLits (Nat)
