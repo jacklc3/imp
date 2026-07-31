@@ -1,9 +1,30 @@
 cabal-version: 3.0
-name:          imp
+name:          imp-ppl
 version:       0.1.0.0
 synopsis:      Imprecise probabilistic programming via BDDs
+description:
+  A DSL for discrete probabilistic programs with Knightian uncertainty,
+  where some probabilities are not precisely known. Programs compile to
+  binary decision diagrams, and inference computes credal sets: exact
+  lower and upper probabilities and expectations via weighted model
+  counting over a choice of semirings.
 license:       MIT
+license-file:  LICENSE
+author:        Jack Liell-Cock
+maintainer:    jack.liell-cock@cs.ox.ac.uk
+category:      Statistics
+homepage:      https://github.com/jacklc3/imp
+bug-reports:   https://github.com/jacklc3/imp/issues
 build-type:    Simple
+tested-with:   GHC == 9.10.1
+
+extra-doc-files:
+  README.md
+  CHANGELOG.md
+
+source-repository head
+  type:     git
+  location: https://github.com/jacklc3/imp.git
 
 library
   hs-source-dirs: src
@@ -32,9 +53,9 @@ library
     Imp.Examples.TwoChild
   build-depends:
     base >= 4.20 && < 5,
-    containers >= 0.6,
-    mtl >= 2.3,
-    vector >= 0.13
+    containers >= 0.6 && < 0.9,
+    mtl >= 2.3 && < 2.4,
+    vector >= 0.13 && < 0.14
   default-language: GHC2021
   default-extensions:
     DataKinds
@@ -52,7 +73,7 @@ executable viz
     Viz.ConvexHull
   build-depends:
     base,
-    imp,
+    imp-ppl,
     containers
   default-language: GHC2021
   ghc-options: -Wall
@@ -62,9 +83,9 @@ common bench-common
   hs-source-dirs: bench
   build-depends:
     base,
-    imp,
+    imp-ppl,
     containers,
-    time
+    time >= 1.12 && < 1.15
   default-language: GHC2021
   default-extensions:
     DataKinds
@@ -92,11 +113,11 @@ test-suite test
     Test.Util
   build-depends:
     base,
-    imp,
+    imp-ppl,
     containers,
     mtl,
-    tasty >= 1.4,
-    tasty-hunit >= 0.10
+    tasty >= 1.4 && < 1.6,
+    tasty-hunit >= 0.10 && < 0.11
   default-language: GHC2021
   default-extensions:
     DataKinds

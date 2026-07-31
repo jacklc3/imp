@@ -1,8 +1,10 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
+-- | Polytope credal sets from composed intervals.
 module Imp.Examples.Polytope where
 
 import Imp
 
+-- | Three-valued outcome.
 data Three = Red | Green | Blue
   deriving (Eq, Ord, Show)
 

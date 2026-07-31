@@ -1,4 +1,5 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
+-- | The two-child problem.
 module Imp.Examples.TwoChild where
 
 import Imp

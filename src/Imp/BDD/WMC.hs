@@ -1,3 +1,4 @@
+-- | Semiring-parametric weighted model counting over BDDs.
 module Imp.BDD.WMC
   ( Weight(..)
   , wmc

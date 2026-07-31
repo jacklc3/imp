@@ -1,3 +1,4 @@
+-- | Core BDD types.
 module Imp.BDD
   ( VarLabel(..)
   , NodeId(..)

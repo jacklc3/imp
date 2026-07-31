@@ -1,5 +1,6 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE UndecidableInstances #-}
+-- | Iteration combinators over generated Knightian names.
 module Imp.DSL.Combinators
   ( NatToSymbol
   , GenNames

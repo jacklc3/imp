@@ -1,4 +1,5 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
+-- | The graded monad DSL: programs graded by their Knightian choice names.
 module Imp.DSL
   ( Imp(..)
   , flip
@@ -19,8 +20,8 @@ import Data.Proxy (Proxy(..))
 import GHC.TypeLits (KnownSymbol, Symbol)
 import Imp.DSL.Grade (Merge, Union, TagAll)
 
--- | A probabilistic program graded by Knightian choice names.
---   @g@ is a type-level list of Symbols tracking which Knightian names this program uses.
+-- | A probabilistic program greaded by @g@,
+-- a type-level list of Symbols tracking which Knightian names this program uses.
 data Imp (g :: [Symbol]) a where
   ImpReturn  :: a -> Imp '[] a
   ImpBind    :: Imp g1 a -> (a -> Imp g2 b) -> Imp (Merge g1 g2) b

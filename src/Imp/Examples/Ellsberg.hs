@@ -1,8 +1,10 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
+-- | The Ellsberg paradox: 30 Red balls, 60 Black or Yellow in unknown proportion.
 module Imp.Examples.Ellsberg where
 
 import Imp
 
+-- | Balls in the urn.
 data Ball = Red | Black | Yellow
   deriving (Eq, Ord, Show)
 

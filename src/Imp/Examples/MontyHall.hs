@@ -1,13 +1,14 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
+-- | Monty Hall problem with imprecise host behavior.
 module Imp.Examples.MontyHall where
 
 import Imp
 
--- | Monty Hall problem with imprecise host behavior.
-
+-- | The three doors.
 data Door = Door1 | Door2 | Door3
   deriving (Eq, Show)
 
+-- | The Monty Hall encoding.
 montyHall :: Imp '["host_bias"] Bool
 montyHall = Imp.do
   c1       <- flip (1/3)

@@ -91,14 +91,16 @@ cabal run bench-ellsberg  # n-way Ellsberg stick-break, N = 2..15
 | `Imp.DSL` | Graded monad GADT, `flip`, `knight`, `interval`, `observe`, `tag` |
 | `Imp.DSL.Grade` | Type-level grade algebra: `Merge`, `Union`, `TagAll` |
 | `Imp.DSL.Combinators` | Iteration combinators: `mapName`, `intervalMap`, `foldN`, `scanN`, `foldmN` |
-| `Imp.Semiring` | `Semiring` class, `RealS`, `DualS`, `IntervalS` |
+| `Imp.Semiring` | `Semiring` class, `RealS`, `DualS`, `IntervalS`, `PolyS` |
 | `Imp.BDD` | Core BDD types |
 | `Imp.BDD.Builder` | Hash-consed BDD manager, ITE/And/Or operations |
 | `Imp.BDD.Compile` | Compilation from `Imp` programs to BDDs |
 | `Imp.BDD.WMC` | Semiring-parametric weighted model counting |
-| `Imp.Inference` | `preciseMarginal`, `marginal`, `intervalProbability`, `credalVertices` |
+| `Imp.Inference` | Re-exports the four inference backends |
+| `Imp.Inference.Enumerate` | Exact inference by Knightian valuation enumeration |
+| `Imp.Inference.Approx` | Sound outer bounds via interval WMC |
 | `Imp.Inference.Optimize` | Gradient ascent via dual number WMC |
-| `Imp.Inference.Symbolic` | Symbolic WMC |
+| `Imp.Inference.Symbolic` | Exact inference via polynomial WMC and corner search |
 
 ## GHC extensions
 
@@ -170,10 +172,11 @@ Where *k* = number of Knightian variables.
 
 See `Imp.Examples.*` for worked examples:
 
-- **Basic:** simple coin flips and a three-sided die
+- **Basic:** simple coin flips
 - **Ellsberg:** the classic ambiguity-aversion paradox (30 red, 60 black/yellow unknown split)
-- **Knightian:** `dependent`/`independent`/`independent2` showing how Knightian names control correlation, including graded `if-then-else`
-- **IMDP:** robot navigation on a grid with interval transition probabilities, including compositional reuse via `tag`
-- **Iteration:** random walks using `mapName` (graded `mapM`), demonstrating vertex collapse
+- **Knightian:** `dependent`/`independent` showing how Knightian names control correlation
+- **IMDP:** robot navigation on a line with interval transition probabilities, including compositional reuse via `tag`
+- **Iteration:** random walks using `intervalMap` (graded `mapM`)
 - **MontyHall:** Monty Hall problem with Knightian host bias
 - **Polytope:** composed interval choices forming higher-dimensional credal sets
+- **TwoChild:** an imprecise variant of the two-child problem, demonstrating `observe`

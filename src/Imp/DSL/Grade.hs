@@ -1,4 +1,5 @@
 {-# LANGUAGE UndecidableInstances #-}
+-- | Type-level grade operations.
 module Imp.DSL.Grade
   ( Merge
   , Union

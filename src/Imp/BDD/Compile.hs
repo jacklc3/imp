@@ -1,5 +1,6 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE AllowAmbiguousTypes #-}
+-- | Compilation from 'Imp' programs to BDDs.
 module Imp.BDD.Compile
   ( Compiled
   , compile

@@ -1,3 +1,4 @@
+-- | The 'Semiring' class and the four WMC semirings.
 module Imp.Semiring
   ( Semiring(..)
   , RealS(..)
@@ -11,6 +12,7 @@ import Data.Bits ((.|.))
 import qualified Data.Map.Strict as Map
 import qualified Data.Vector as V
 
+-- | The algebra WMC is parameterised over.
 class Semiring a where
   zero :: a
   one  :: a
@@ -20,9 +22,11 @@ class Semiring a where
 infixl 6 .+.
 infixl 7 .*.
 
+-- | Sum a list in the semiring.
 sumS :: Semiring s => [s] -> s
 sumS = foldl' (.+.) zero
 
+-- | Real semiring for precise WMC.
 newtype RealS = RealS { getReal :: Double }
   deriving newtype (Show, Eq)
 

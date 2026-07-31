@@ -1,8 +1,10 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
+-- | Knightian names controlling correlation between choices.
 module Imp.Examples.Knightian where
 
 import Imp
 
+-- | Three-valued outcome.
 data Three = Red | Green | Blue
   deriving (Eq, Ord, Show)
 

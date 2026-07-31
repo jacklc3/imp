@@ -1,3 +1,4 @@
+-- | Hash-consed BDD manager and the core BDD operations.
 module Imp.BDD.Builder
   ( BDDManager(..)
   , BDDM
@@ -22,6 +23,7 @@ import qualified Data.Map.Strict as Map
 
 import Imp.BDD
 
+-- | Hash-consed node store with an ITE memo cache.
 data BDDManager = BDDManager
   { nextNodeId  :: !Int
   , nodeTable   :: !(IntMap BDDNode)
@@ -30,13 +32,15 @@ data BDDManager = BDDManager
   , nextVarId   :: !Int
   } deriving (Show)
 
+-- | A manager with no nodes or variables.
 emptyManager :: BDDManager
 emptyManager = BDDManager 0 IntMap.empty Map.empty Map.empty 0
 
+-- | BDD-manager state monad.
 type BDDM = State BDDManager
 
 -- | Allocate a fresh BDD variable and return its positive literal
---   together with its 'VarLabel'.
+--   together with its t'VarLabel'.
 newVar :: BDDM (BDD, VarLabel)
 newVar = do
   v <- VarLabel <$> gets nextVarId
@@ -51,9 +55,11 @@ bddNot BDDFalse    = BDDTrue
 bddNot (BDDRef n)  = BDDComp n
 bddNot (BDDComp n) = BDDRef n
 
+-- | Conjunction of two BDDs.
 bddAnd :: BDD -> BDD -> BDDM BDD
 bddAnd a b = bddIte a b BDDFalse
 
+-- | Disjunction of two BDDs.
 bddOr :: BDD -> BDD -> BDDM BDD
 bddOr a b = bddIte a BDDTrue b
 

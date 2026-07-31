@@ -1,12 +1,13 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
+-- | Interval MDP: robot navigation on a line.
 module Imp.Examples.IMDP where
 
 import Imp
 
--- | Simple interval MDP: robot navigation on a line.
---
+-- | Robot position.
 data Pos = P0 | P1 | P2 deriving (Eq, Ord, Show)
 
+-- | Move right on True with 'P2' absorbing.
 step :: Pos -> Bool -> Pos
 step P2 _     = P2
 step P1 True  = P2
