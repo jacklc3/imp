@@ -78,16 +78,16 @@ tests = testGroup "Inference"
           assertApprox "lower" 0.5 lo
           assertApprox "upper" 1.0 hi
       ]
+    ]
 
-    , testGroup "Interval expectation"
-      [ testCase "no Knightian: E[f] is exact" $ do
-          let prog :: Imp '[] Bool
-              prog = flip 0.6
-              score b = if b then 10.0 else 0.0
-          let (lo, hi) = intervalExpectation prog score
-          assertApprox "lower" 6.0 lo
-          assertApprox "upper" 6.0 hi
-      ]
+  , testGroup "Interval expectation"
+    [ testCase "no Knightian: E[f] is exact" $ do
+        let prog :: Imp '[] Bool
+            prog = flip 0.6
+            score b = if b then 10.0 else 0.0
+        let (lo, hi) = intervalExpectation prog score
+        assertApprox "lower" 6.0 lo
+        assertApprox "upper" 6.0 hi
     ]
 
   , testGroup "Approximate (sound outer bounds)"
@@ -175,7 +175,7 @@ tests = testGroup "Inference"
       ]
     ]
 
-  , testGroup "Symbolic (exact, branch-and-bound)"
+  , testGroup "Symbolic"
     [ testCase "no Knightian: P(True) = [0.7, 0.7]" $ do
         let (lo, hi) = intervalProbabilitySymbolic (flip 0.7) (== True)
         assertApprox "lower" 0.7 lo

@@ -84,7 +84,6 @@ common bench-common
   build-depends:
     base,
     imp-ppl,
-    containers,
     time >= 1.12 && < 1.15
   default-language: GHC2021
   default-extensions:

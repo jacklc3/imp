@@ -30,8 +30,8 @@ type RestrictCache = Map.Map (BDD, VarLabel, Bool) BDD
 -- | Memoised 'bddRestrict'.
 cachedRestrict :: BDD -> (VarLabel, Bool) -> StateT RestrictCache BDDM BDD
 cachedRestrict g (vl, b) = do
-  cc <- get
-  case Map.lookup (g, vl, b) cc of
+  cached <- gets (Map.lookup (g, vl, b))
+  case cached of
     Just r -> return r
     Nothing -> do
       r <- lift (bddRestrict g vl b)

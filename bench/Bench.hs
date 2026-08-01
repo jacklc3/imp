@@ -36,7 +36,7 @@ data BenchConfig = BenchConfig
   , bcGradSteps    :: Int        -- ^ gradient-descent step count
   , bcGradLR       :: Double     -- ^ gradient-descent learning rate
   , bcMaxExactN    :: Maybe Int  -- ^ skip exact enumeration when @N > this@
-  , bcMaxSymbolicN :: Maybe Int  -- ^ skip symbolic branch-and-bound when @N > this@
+  , bcMaxSymbolicN :: Maybe Int  -- ^ skip symbolic when @N > this@
   , bcGradBounds   :: Bool       -- ^ run gradient in both directions
   , bcGcBetween    :: Bool       -- ^ 'performGC' before each timed rep
   }

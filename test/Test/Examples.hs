@@ -126,7 +126,7 @@ tests = testGroup "Examples"
         assertApprox "lower" 0.2 lo
         assertApprox "upper" 0.8 hi
 
-    , testCase "dependent: E[uniform score] in [1/3, 2/3]" $ do
+    , testCase "dependent: E[nonuniform score]" $ do
         let (lo, hi) = intervalExpectation K.dependent
                           (\v -> case v of K.Red -> 1.0; K.Green -> 0.5; K.Blue -> 0.0)
         assertApprox "lower" 0.25 lo

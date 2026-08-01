@@ -47,9 +47,8 @@ optimizeExpectation :: Ord a
                     -> (Map String Double, Double)
 optimizeExpectation prog score steps lr =
   let (mgr, weights, knights, events) = compile prog
-      scale s (DualS e de) = DualS (s * e) (V.map (s *) de)
       go n params =
-        let DualS e de = sumS [ scale (score v) c
+        let DualS e de = sumS [ dualConst (score v) .*. c
                               | (v, c) <- Map.toList (wmcBatch (dualWeights params) mgr weights events) ]
         in if n <= 0 || V.sum (V.map (\x -> x * x) de) < 1e-12
              then ((params V.!) <$> knights, e)

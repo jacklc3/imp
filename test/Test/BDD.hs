@@ -21,12 +21,7 @@ probF w = case w of
 
 tests :: TestTree
 tests = testGroup "BDD"
-  [ testCase "true/false constants" $ do
-      let (result, _mgr) = runState (return (BDDTrue, BDDFalse)) emptyManager
-      fst result @?= BDDTrue
-      snd result @?= BDDFalse
-
-  , testCase "newVar creates distinct variables" $ do
+  [ testCase "newVar creates distinct variables" $ do
       let (((v1, _), (v2, _)), _) = runState ((,) <$> newVar <*> newVar) emptyManager
       v1 /= v2 @? "variables should be distinct"
 

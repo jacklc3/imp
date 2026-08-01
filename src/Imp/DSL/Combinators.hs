@@ -55,7 +55,7 @@ type family Zeros (k :: Natural) :: Symbol where
 type PadNat (width :: Natural) (n :: Natural) =
   AppendSymbol (Zeros (width - Digits n)) (NatToSymbol n)
 
--- | Generate a list of 1-ndexed numbered names.
+-- | Generate a list of 1-indexed numbered names.
 --   Padding matters because grades are kept sorted lexicographically.
 type family GenNames (count :: Natural) (base :: Symbol) :: [Symbol] where
   GenNames 0 _    = '[]
