@@ -10,7 +10,7 @@
 --     * Unqualified access to the Prelude, the DSL combinators, and the inference API.
 --     * The @Imp.@ qualifier used by @QualifiedDo@ desugaring (@Imp.do@, @Imp.return@, @Imp.>>=@).
 --
---   Driver code that only runs inference should import 'Imp.Inference' directly.
+--   Driver code that only runs inference should import "Imp.Inference" directly.
 module Imp
   ( module Prelude
   , module Imp.DSL
@@ -18,7 +18,7 @@ module Imp
   , module Imp.Inference
   ) where
 
-import Prelude hiding (return, (>>=), (>>), flip, fmap)
+import Prelude hiding (return, (>>=), (>>), flip)
 import Imp.DSL
   ( Imp
   , flip
@@ -31,7 +31,6 @@ import Imp.DSL
   , return
   , (>>=)
   , (>>)
-  , fmap
   )
 import Imp.DSL.Combinators
   ( MapName(..)
@@ -39,13 +38,13 @@ import Imp.DSL.Combinators
   , knightMap
   , intervalN
   , knightN
-  , TagMap(..)
-  , tagN
-  , TagFold(..)
-  , foldN
-  , TagScan(..)
-  , scanN
   , TagFoldM(..)
-  , foldmN
+  , foldMN
+  , tagFold
+  , tagMap
+  , tagScan
+  , tagN
+  , foldN
+  , scanN
   )
 import Imp.Inference

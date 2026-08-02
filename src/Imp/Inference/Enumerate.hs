@@ -8,7 +8,7 @@ module Imp.Inference.Enumerate
   ) where
 
 import Control.Monad (foldM)
-import Control.Monad.State.Strict (StateT, evalStateT, get, lift, modify', runState)
+import Control.Monad.State.Strict (StateT, evalStateT, gets, lift, modify', runState)
 import Data.Bool (bool)
 import Data.Functor.Compose (Compose(..))
 import Data.Maybe (mapMaybe)
@@ -21,7 +21,7 @@ import Imp.BDD.Builder (BDDM, bddRestrict)
 import Imp.BDD.Compile (compile)
 import Imp.BDD.WMC (Weight(..), wmcBatch)
 import Imp.DSL (Imp)
-import Imp.Semiring (RealS(..))
+import Imp.Semiring (ProbS(..))
 
 -- | Cache for partial-valuation conditioning: maps @(bdd, var, val)@ to
 --   the restricted BDD.
@@ -39,9 +39,9 @@ cachedRestrict g (vl, b) = do
       return r
 
 -- | Flips get Bernoulli branch pair. Knights have been conditioned away.
-probWeights :: Weight -> (RealS, RealS)
+probWeights :: Weight -> (ProbS, ProbS)
 probWeights w = case w of
-  Prob p   -> (RealS (1 - p), RealS p)
+  Prob p   -> (ProbS (1 - p), ProbS p)
   Knight _ -> error "probWeights: Knights should have been conditioned away"
 
 -- | Compute the min and max of a non-empty list in a single strict pass.
@@ -54,7 +54,7 @@ bounds (x:xs) = foldl' step (x, x) xs
 preciseMarginal :: Ord a => Imp '[] a -> Map a Double
 preciseMarginal prog =
   let (mgr, weights, _, events) = compile prog
-      counts = getReal <$> wmcBatch probWeights mgr weights events
+      counts = unProb <$> wmcBatch probWeights mgr weights events
       total  = sum counts
   in Map.filter (> 0) ((/ total) <$> counts)
 
@@ -69,7 +69,7 @@ credalVertices prog =
       condition val = traverse (\bdd -> foldM cachedRestrict bdd val) events
       (valEvents, mgr') =
         runState (evalStateT (mapM condition valuations) Map.empty) mgr
-      counts = getReal <$> wmcBatch probWeights mgr' weights (Compose valEvents)
+      counts = unProb <$> wmcBatch probWeights mgr' weights (Compose valEvents)
       normalize row =
         let !total = sum row
         in if total > 0 then Just ((/ total) <$> row) else Nothing

@@ -1,7 +1,6 @@
 -- | Exact credal inference via a symbolic (multilinear-polynomial) semiring.
 --
---   Exact bounds are extracted by optimizing the linear-fractional
---   objective over the parameter box.
+--   Bounds are extracted by optimizing the objective over the parameter box corners.
 module Imp.Inference.Symbolic
   ( marginalSymbolic
   , intervalProbabilitySymbolic
@@ -40,7 +39,7 @@ compilePolys prog =
 marginalSymbolic :: Ord a => Imp g a -> Map a (Double, Double)
 marginalSymbolic prog =
   let (counts, total) = compilePolys prog
-  in (\event -> optimizeRatio event total) <$> counts
+  in optimizeRatio total <$> counts
 
 -- | Exact lower and upper probability of an event, computed symbolically.
 intervalProbabilitySymbolic :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)
@@ -51,25 +50,25 @@ intervalProbabilitySymbolic prog predicate =
 intervalExpectationSymbolic :: Ord a => Imp g a -> (a -> Double) -> (Double, Double)
 intervalExpectationSymbolic prog score =
   let (counts, total) = compilePolys prog
-      event = sumS [polyConst (score v) .*. f | (v, f) <- Map.toList counts]
-  in optimizeRatio event total
+      aggr = sumS [polyConst (score v) .*. count | (v, count) <- Map.toList counts]
+  in optimizeRatio total aggr
 
 -- | Bounds over the feasible corners of the parameter box.
 optimizeRatio :: PolyS -> PolyS -> (Double, Double)
-optimizeRatio num den =
-  let mask = foldl' (.|.) 0 (Map.keys (getPoly num) ++ Map.keys (getPoly den))
+optimizeRatio den num =
+  let mask = foldl' (.|.) 0 (Map.keys (unPoly num) ++ Map.keys (unPoly den))
       free = [ i | i <- takeWhile (\i -> bit i <= mask) [0 ..], testBit mask i ]
-  in case cornerRatios free num den of
+  in case cornerRatios free den num of
        []     -> error "No feasible probabilities"
        ratios -> (minimum ratios, maximum ratios)
 
 -- | Ratio at every feasible corner reachable by fixing the free parameters to @0@ and @1@.
 cornerRatios :: [Int] -> PolyS -> PolyS -> [Double]
-cornerRatios [] num den =
+cornerRatios [] den num =
   let constDen = constTerm den in [ constTerm num / constDen | constDen > 0 ]
-cornerRatios (i : rest) num den =
-     cornerRatios rest (substPoly i False num) (substPoly i False den)
-  ++ cornerRatios rest (substPoly i True  num) (substPoly i True  den)
+cornerRatios (i : rest) den num =
+     cornerRatios rest (substPoly i False den) (substPoly i False num)
+  ++ cornerRatios rest (substPoly i True  den) (substPoly i True  num)
 
 -- | The constant term (value once every parameter is fixed).
 constTerm :: PolyS -> Double

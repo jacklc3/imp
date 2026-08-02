@@ -1,7 +1,7 @@
 -- | The 'Semiring' class and the four WMC semirings.
 module Imp.Semiring
   ( Semiring(..)
-  , RealS(..)
+  , ProbS(..)
   , DualS(..)
   , IntervalS(..)
   , PolyS(..)
@@ -26,15 +26,15 @@ infixl 7 .*.
 sumS :: Semiring s => [s] -> s
 sumS = foldl' (.+.) zero
 
--- | Real semiring for precise WMC.
-newtype RealS = RealS { getReal :: Double }
+-- | Probability semiring for precise WMC.
+newtype ProbS = ProbS { unProb :: Double }
   deriving newtype (Show, Eq)
 
-instance Semiring RealS where
-  zero = RealS 0
-  one  = RealS 1
-  RealS a .+. RealS b = RealS (a + b)
-  RealS a .*. RealS b = RealS (a * b)
+instance Semiring ProbS where
+  zero = ProbS 0
+  one  = ProbS 1
+  ProbS a .+. ProbS b = ProbS (a + b)
+  ProbS a .*. ProbS b = ProbS (a * b)
 
 -- | Dual number semiring for forward-mode AD through WMC.
 data DualS = DualS !Double !(V.Vector Double)
@@ -67,7 +67,7 @@ instance Semiring IntervalS where
   IntervalS a b .*. IntervalS c d = IntervalS (a * c) (b * d)
 
 -- | Polynomial semiring for symbolic WMC.
-newtype PolyS = PolyS { getPoly :: Map.Map Integer Double }
+newtype PolyS = PolyS { unPoly :: Map.Map Integer Double }
   deriving (Show, Eq)
 
 instance Semiring PolyS where

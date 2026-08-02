@@ -2,22 +2,21 @@
 {-# LANGUAGE UndecidableInstances #-}
 -- | Iteration combinators over generated Knightian names.
 module Imp.DSL.Combinators
-  ( NatToSymbol
-  , GenNames
+  ( GenNames
   , ConcatMapTag
   , MapName(..)
   , intervalMap
   , knightMap
   , intervalN
   , knightN
-  , TagMap(..)
-  , tagN
-  , TagFold(..)
-  , foldN
-  , TagScan(..)
-  , scanN
   , TagFoldM(..)
-  , foldmN
+  , foldMN
+  , tagFold
+  , tagMap
+  , tagScan
+  , tagN
+  , foldN
+  , scanN
   ) where
 
 import GHC.TypeLits
@@ -109,89 +108,7 @@ knightN = knightMap @(GenNames n base)
 intervalN :: forall n base.
   MapName (GenNames n base) =>
   Double -> Double -> Imp (GenNames n base) [Bool]
-intervalN lo hi = mapName @(GenNames n base) (interval lo hi)
-
--- ---------------------------------------------------------------------------
--- TagMap: iterate a multi-name subprogram over a tag list
--- ---------------------------------------------------------------------------
-
--- | Graded @map@ over tagged subprograms.
---
---   @
---   tagMap \@'[\"move1\", \"move2\", \"move3\"] robotDynamics
---   @
-class TagMap (tags :: [Symbol]) (g :: [Symbol]) where
-  tagMap :: Imp g a -> Imp (ConcatMapTag tags g) [a]
-
-instance TagMap '[] g where
-  tagMap _ = ImpReturn []
-
-instance ( KnownSymbol t
-         , TagMap ts g
-         ) => TagMap (t ': ts) g where
-  tagMap prog = ImpBind (ImpTag (Proxy @t) prog) $ \x ->
-    ImpMap (x :) (tagMap @ts @g prog)
-
--- | @tagN \@n \@base prog@: numbered tag iteration.
-tagN :: forall n base g a.
-  TagMap (GenNames n base) g =>
-  Imp g a -> Imp (ConcatMapTag (GenNames n base) g) [a]
-tagN = tagMap @(GenNames n base)
-
--- ---------------------------------------------------------------------------
--- TagFold: fold with accumulator over tagged subprograms
--- ---------------------------------------------------------------------------
-
--- | Graded left fold over tagged subprograms.
---
---   @
---   tagFold \@'[\"move1\", \"move2\"] robotDynamics P0 step3
---   @
-class TagFold (tags :: [Symbol]) (g :: [Symbol]) where
-  tagFold :: Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag tags g) b
-
-instance TagFold '[] g where
-  tagFold _ acc _ = ImpReturn acc
-
-instance ( KnownSymbol t
-         , TagFold ts g
-         ) => TagFold (t ': ts) g where
-  tagFold prog acc f = ImpBind (ImpTag (Proxy @t) prog) $ \x ->
-    tagFold @ts @g prog (f acc x) f
-
--- | @foldN \@n \@base prog acc f@: numbered fold over tagged subprograms.
-foldN :: forall n base g a b.
-  TagFold (GenNames n base) g =>
-  Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag (GenNames n base) g) b
-foldN = tagFold @(GenNames n base) @g
-
--- ---------------------------------------------------------------------------
--- TagScan: fold keeping all intermediate states
--- ---------------------------------------------------------------------------
-
--- | Graded left scan over tagged subprograms.
---
---   @
---   tagScan \@'[\"move1\", \"move2\", \"move3\"] robotDynamics P1 step3
---   @
-class TagScan (tags :: [Symbol]) (g :: [Symbol]) where
-  tagScan :: Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag tags g) [b]
-
-instance TagScan '[] g where
-  tagScan _ _ _ = ImpReturn []
-
-instance ( KnownSymbol t
-         , TagScan ts g
-         ) => TagScan (t ': ts) g where
-  tagScan prog acc f = ImpBind (ImpTag (Proxy @t) prog) $ \x ->
-    let acc' = f acc x
-    in ImpMap (acc' :) (tagScan @ts @g prog acc' f)
-
--- | @scanN \@n \@base prog acc f@: numbered scan over tagged subprograms.
-scanN :: forall n base g a b.
-  TagScan (GenNames n base) g =>
-  Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag (GenNames n base) g) [b]
-scanN = tagScan @(GenNames n base) @g
+intervalN lo hi = intervalMap @(GenNames n base) lo hi
 
 -- ---------------------------------------------------------------------------
 -- TagFoldM: monadic fold (step function can observe/flip)
@@ -219,8 +136,58 @@ instance ( KnownSymbol t
     ImpBind (f acc x) $ \acc' ->
       tagFoldM @ts @g prog acc' f
 
--- | @foldmN \@n \@base prog acc f@: numbered monadic fold.
-foldmN :: forall n base g a b.
+-- | @foldMN \@n \@base prog acc f@: numbered monadic fold.
+foldMN :: forall n base g a b.
   TagFoldM (GenNames n base) g =>
   Imp g a -> b -> (b -> a -> Imp '[] b) -> Imp (ConcatMapTag (GenNames n base) g) b
-foldmN = tagFoldM @(GenNames n base) @g
+foldMN = tagFoldM @(GenNames n base) @g
+
+-- ---------------------------------------------------------------------------
+-- Pure tag iteration, derived from 'tagFoldM'
+-- ---------------------------------------------------------------------------
+
+-- | Graded left fold over tagged subprograms.
+--
+--   @
+--   tagFold \@'[\"move1\", \"move2\"] robotDynamics P0 step3
+--   @
+tagFold :: forall tags g a b. TagFoldM tags g =>
+  Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag tags g) b
+tagFold prog acc f = tagFoldM @tags prog acc (\b a -> ImpReturn (f b a))
+
+-- | Graded @map@ over tagged subprograms.
+--
+--   @
+--   tagMap \@'[\"move1\", \"move2\", \"move3\"] robotDynamics
+--   @
+tagMap :: forall tags g a. TagFoldM tags g => Imp g a -> Imp (ConcatMapTag tags g) [a]
+tagMap prog = ImpMap reverse (tagFold @tags prog [] (\as a -> a : as))
+
+-- | Graded left scan over tagged subprograms.
+--
+--   @
+--   tagScan \@'[\"move1\", \"move2\", \"move3\"] robotDynamics P1 step3
+--   @
+tagScan :: forall tags g a b. TagFoldM tags g =>
+  Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag tags g) [b]
+tagScan prog acc f =
+  ImpMap (reverse . snd) $
+    tagFold @tags prog (acc, []) (\(b, bs) a -> let b' = f b a in (b', b' : bs))
+
+-- | @tagN \@n \@base prog@: numbered tag iteration.
+tagN :: forall n base g a.
+  TagFoldM (GenNames n base) g =>
+  Imp g a -> Imp (ConcatMapTag (GenNames n base) g) [a]
+tagN = tagMap @(GenNames n base)
+
+-- | @foldN \@n \@base prog acc f@: numbered fold over tagged subprograms.
+foldN :: forall n base g a b.
+  TagFoldM (GenNames n base) g =>
+  Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag (GenNames n base) g) b
+foldN = tagFold @(GenNames n base) @g
+
+-- | @scanN \@n \@base prog acc f@: numbered scan over tagged subprograms.
+scanN :: forall n base g a b.
+  TagFoldM (GenNames n base) g =>
+  Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag (GenNames n base) g) [b]
+scanN = tagScan @(GenNames n base) @g

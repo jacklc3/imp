@@ -90,8 +90,8 @@ cabal run bench-ellsberg  # n-way Ellsberg stick-break, N = 2..15
 | `Imp` | Single-import entry point: custom prelude, DSL combinators, and the inference API |
 | `Imp.DSL` | Graded monad GADT, `flip`, `knight`, `interval`, `observe`, `tag` |
 | `Imp.DSL.Grade` | Type-level grade algebra: `Merge`, `Union`, `TagAll` |
-| `Imp.DSL.Combinators` | Iteration combinators: `mapName`, `intervalMap`, `foldN`, `scanN`, `foldmN` |
-| `Imp.Semiring` | `Semiring` class, `RealS`, `DualS`, `IntervalS`, `PolyS` |
+| `Imp.DSL.Combinators` | Iteration combinators: `mapName`, `intervalMap`, `foldN`, `scanN`, `foldMN` |
+| `Imp.Semiring` | `Semiring` class, `ProbS`, `DualS`, `IntervalS`, `PolyS` |
 | `Imp.BDD` | Core BDD types |
 | `Imp.BDD.Builder` | Hash-consed BDD manager, ITE/And/Or operations |
 | `Imp.BDD.Compile` | Compilation from `Imp` programs to BDDs |
@@ -140,7 +140,7 @@ conditioned = Imp.do
 
 ### Tagging and iteration
 
-`tag @"name"` scopes all Knightian choices in a subprogram under a tag, enabling reuse. Combinators like `foldN`, `scanN`, and `foldmN` iterate over numbered tags for multi-step models:
+`tag @"name"` scopes all Knightian choices in a subprogram under a tag, enabling reuse. Combinators like `foldN`, `scanN`, and `foldMN` iterate over numbered tags for multi-step models:
 
 ```haskell
 -- Robot taking 5 steps with interval transition probabilities
@@ -162,7 +162,7 @@ trajectory = scanN @5 @"step" dynamics startPos step
 | `marginalSymbolic` | Exact per-value bounds via symbolic WMC (single BDD pass) | O(\|BDD\|) + corner search |
 | `intervalProbabilitySymbolic` | Exact lower/upper P(event) via symbolic WMC | O(\|BDD\|) + corner search |
 | `intervalExpectationSymbolic` | Exact lower/upper E[f] via symbolic WMC | O(\|BDD\|) + corner search |
-| `credalVertices` | All extreme distributions in the credal set | O(2^k x \|BDD\|) |
+| `credalVertices` | The distributions per Knightian valuations | O(2^k x \|BDD\|) |
 | `optimizeProbability` | Gradient-based optimization over the credal set | iterative |
 | `optimizeExpectation` | Gradient-based optimization of expectations | iterative |
 

@@ -1,6 +1,4 @@
--- | Approximate credal inference by gradient ascent over the Knightian
---   weights.  Values are inner approximations: every iterate is a point
---   inside the credal set, so they never overshoot the exact bounds.
+-- | Approximate credal inference by gradient ascent over the Knightian weights.
 module Imp.Inference.Optimize
   ( optimizeExpectation
   , optimizeProbability

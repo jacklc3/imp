@@ -26,6 +26,12 @@ source-repository head
   type:     git
   location: https://github.com/jacklc3/imp.git
 
+-- Development-only visualisation and benchmark executables.
+flag dev
+  description: Build the viz and benchmark executables.
+  default:     False
+  manual:      True
+
 library
   hs-source-dirs: src
   exposed-modules:
@@ -66,6 +72,8 @@ library
 
 -- Development aid: renders credal sets and BDDs to index.html.
 executable viz
+  if !flag(dev)
+    buildable: False
   hs-source-dirs: viz
   main-is: Main.hs
   other-modules:
@@ -80,6 +88,8 @@ executable viz
 
 -- Shared benchmark pipeline (timing, runner, formatting).
 common bench-common
+  if !flag(dev)
+    buildable: False
   hs-source-dirs: bench
   build-depends:
     base,

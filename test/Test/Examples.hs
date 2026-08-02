@@ -1,5 +1,4 @@
--- | Test.Examples: facts about the example programs in Imp.Examples.*
---   (credal sets, probability/expectation bounds, geometry). Behavior of the inference API and backends themselves is covered by Test.Inference.
+-- | Tests the example programs in Imp.Examples.*
 module Test.Examples (tests) where
 
 import Data.List (nub, sort)
@@ -29,7 +28,7 @@ tests = testGroup "Examples"
         assertApprox "P(T,T)" 0.25 (lookupOr0 (True, True) dist)
     ]
 
-  , testGroup "names"
+  , testGroup "Knightian names"
     [ testCase "dependent: line segment, 2 vertices" $ do
         let verts = credalVertices K.dependent
         length verts @?= 2
@@ -69,11 +68,11 @@ tests = testGroup "Examples"
         assertApprox "upper" 0.5 hi
 
     , testCase "independent is strictly larger than dependent" $ do
-        let verts1c = credalVertices K.independent
+        let verts = credalVertices K.independent
             hasAsymmetric = any (\dist ->
               let g = lookupOr0 K.Green dist
                   b = lookupOr0 K.Blue dist
-              in abs (g - b) > 0.01) verts1c
+              in abs (g - b) > 0.01) verts
         hasAsymmetric @? "independent should have vertices where G /= B"
     ]
 
@@ -232,9 +231,9 @@ tests = testGroup "Examples"
         assertApprox "upper" hi1 hi2
 
     , testCase "robotTagged2: robot starts at P1 (not P0)" $ do
-        let (_loR, hiR) = intervalProbability IMDP.robotTagged2 (== IMDP.P0)
-            (_loB, hiB) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
-        hiR > 0.0 @? "can reach P0 (backwards)"
-        hiB > 0.0 @? "can reach P2 (forwards)"
+        let (_loP0, hiP0) = intervalProbability IMDP.robotTagged2 (== IMDP.P0)
+            (_loP2, hiP2) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
+        hiP0 > 0.0 @? "can reach P0 (backwards)"
+        hiP2 > 0.0 @? "can reach P2 (forwards)"
     ]
   ]

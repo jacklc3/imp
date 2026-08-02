@@ -1,6 +1,6 @@
 -- | Hash-consed BDD manager and the core BDD operations.
 module Imp.BDD.Builder
-  ( BDDManager(..)
+  ( BDDManager (nodeTable)
   , BDDM
     -- Manager operations.
   , emptyManager
@@ -44,7 +44,7 @@ type BDDM = State BDDManager
 newVar :: BDDM (BDD, VarLabel)
 newVar = do
   v <- VarLabel <$> gets nextVarId
-  modify (\mgr -> mgr { nextVarId = nextVarId mgr + 1 })
+  modify' (\mgr -> mgr { nextVarId = nextVarId mgr + 1 })
   bdd <- mkNode (BDDNode v BDDFalse BDDTrue)
   return (bdd, v)
 

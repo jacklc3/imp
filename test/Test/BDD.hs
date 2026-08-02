@@ -14,9 +14,9 @@ import Imp.Semiring
 probsOf :: [(VarLabel, Double)] -> IntMap Weight
 probsOf probs = IntMap.fromList [ (unVarLabel vl, Prob p) | (vl, p) <- probs ]
 
-probF :: Weight -> (RealS, RealS)
+probF :: Weight -> (ProbS, ProbS)
 probF w = case w of
-  Prob p   -> (RealS (1 - p), RealS p)
+  Prob p   -> (ProbS (1 - p), ProbS p)
   Knight _ -> error "probF: not used in these tests"
 
 tests :: TestTree
@@ -45,16 +45,16 @@ tests = testGroup "BDD"
 
   , testCase "WMC of true = 1" $ do
       let w = wmc probF emptyManager IntMap.empty BDDTrue
-      getReal w @?= 1.0
+      unProb w @?= 1.0
 
   , testCase "WMC of false = 0" $ do
       let w = wmc probF emptyManager IntMap.empty BDDFalse
-      getReal w @?= 0.0
+      unProb w @?= 0.0
 
   , testCase "WMC of single variable" $ do
       let ((var, vl), mgr) = runState newVar emptyManager
           w = wmc probF mgr (probsOf [(vl, 0.7)]) var
-      abs (getReal w - 0.7) < 1e-10 @? ("expected 0.7, got " ++ show (getReal w))
+      abs (unProb w - 0.7) < 1e-10 @? ("expected 0.7, got " ++ show (unProb w))
 
   , testCase "WMC of AND of two variables" $ do
       let ((result, vl1, vl2), mgr) = runState (do
@@ -64,5 +64,5 @@ tests = testGroup "BDD"
             return (r, l1, l2)
             ) emptyManager
           w = wmc probF mgr (probsOf [(vl1, 0.5), (vl2, 0.5)]) result
-      abs (getReal w - 0.25) < 1e-10 @? ("expected 0.25, got " ++ show (getReal w))
+      abs (unProb w - 0.25) < 1e-10 @? ("expected 0.25, got " ++ show (unProb w))
   ]

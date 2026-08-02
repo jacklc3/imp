@@ -7,7 +7,7 @@ module Main where
 import GHC.TypeLits (Nat)
 
 import Imp.DSL (Imp, interval)
-import Imp.DSL.Combinators (ConcatMapTag, GenNames, TagFold, foldN)
+import Imp.DSL.Combinators (ConcatMapTag, GenNames, TagFoldM, foldN)
 import Imp.Examples.IMDP (Pos(..), step)
 
 import Bench
@@ -20,7 +20,7 @@ import Bench
 robotStep :: Imp '["d"] Bool
 robotStep = interval @"d" 0.6 0.9
 
-mkRobot :: forall (n :: Nat). TagFold (GenNames n "t") '["d"]
+mkRobot :: forall (n :: Nat). TagFoldM (GenNames n "t") '["d"]
         => Imp (ConcatMapTag (GenNames n "t") '["d"]) Pos
 mkRobot = foldN @n @"t" robotStep P0 step
 

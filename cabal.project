@@ -1,0 +1,5 @@
+packages: .
+
+-- The viz and benchmark executables are dev-only.  Enable them for local development.
+package imp-ppl
+  flags: +dev
