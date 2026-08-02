@@ -1,5 +1,4 @@
-{-# LANGUAGE AllowAmbiguousTypes #-}
-{-# LANGUAGE UndecidableInstances #-}
+{-# LANGUAGE AllowAmbiguousTypes, UndecidableInstances #-}
 -- | Iteration combinators over generated Knightian names.
 module Imp.DSL.Combinators
   ( GenNames
@@ -70,10 +69,6 @@ type family ConcatMapTag (tags :: [Symbol]) (k :: [Symbol]) :: [Symbol] where
   ConcatMapTag '[]       _ = '[]
   ConcatMapTag (t ': ts) k = Merge (TagAll t k) (ConcatMapTag ts k)
 
--- ---------------------------------------------------------------------------
--- MapName: iterate a single-name computation over a name list
--- ---------------------------------------------------------------------------
-
 -- | Graded @map@: traverse a type-level list of Knightian names,
 --   applying a single-name computation to each.
 --
@@ -110,12 +105,8 @@ intervalN :: forall n base.
   Double -> Double -> Imp (GenNames n base) [Bool]
 intervalN lo hi = intervalMap @(GenNames n base) lo hi
 
--- ---------------------------------------------------------------------------
--- TagFoldM: monadic fold (step function can observe/flip)
--- ---------------------------------------------------------------------------
-
 -- | Graded left fold where the step function is monadic with unit grade.
---   Enables conditioning at each time step.
+--   Enables conditioning/flips at each time step.
 --
 --   @
 --   tagFoldM \@'[\"move1\", \"move2\"] robotDynamics P1 $ \\pos move -> Imp.do
@@ -141,10 +132,6 @@ foldMN :: forall n base g a b.
   TagFoldM (GenNames n base) g =>
   Imp g a -> b -> (b -> a -> Imp '[] b) -> Imp (ConcatMapTag (GenNames n base) g) b
 foldMN = tagFoldM @(GenNames n base) @g
-
--- ---------------------------------------------------------------------------
--- Pure tag iteration, derived from 'tagFoldM'
--- ---------------------------------------------------------------------------
 
 -- | Graded left fold over tagged subprograms.
 --

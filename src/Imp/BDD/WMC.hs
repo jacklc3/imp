@@ -6,11 +6,10 @@ module Imp.BDD.WMC
   ) where
 
 import Control.Monad.State.Strict (StateT, evalStateT, gets, modify', lift, runState)
-import Data.IntMap.Strict (IntMap)
-import qualified Data.IntMap.Strict as IntMap
+import Data.IntMap.Strict (IntMap, (!))
+import qualified Data.IntMap.Lazy as Lazy
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import qualified Data.IntMap.Lazy as IML
 
 import Imp.BDD
 import Imp.BDD.Builder (BDDManager, BDDM, lookupNode)
@@ -23,13 +22,13 @@ data Weight = Prob !Double | Knight !Int
 -- | Weighted model count of a single BDD.
 wmc :: Semiring s => (Weight -> (s, s)) -> BDDManager -> IntMap Weight -> BDD -> s
 wmc f mgr weights bdd =
-  fst (runState (evalStateT (wmcM (IML.map f weights) bdd) Map.empty) mgr)
+  fst (runState (evalStateT (wmcM (Lazy.map f weights) bdd) Map.empty) mgr)
 
 -- | Weighted model count of a batch of BDDs, sharing memo across the batch.
 wmcBatch :: (Semiring s, Traversable t)
          => (Weight -> (s, s)) -> BDDManager -> IntMap Weight -> t BDD -> t s
 wmcBatch f mgr weights bdds =
-  fst (runState (evalStateT (traverse (wmcM (IML.map f weights)) bdds) Map.empty) mgr)
+  fst (runState (evalStateT (traverse (wmcM (Lazy.map f weights)) bdds) Map.empty) mgr)
 
 wmcM :: Semiring s => IntMap (s, s) -> BDD -> StateT (Map BDD s) BDDM s
 wmcM _ BDDTrue  = return one
@@ -43,7 +42,7 @@ wmcM weights bdd = do
       !result <- case mnode of
         Nothing -> return one
         Just node -> do
-          let (wLo, wHi) = weights IntMap.! unVarLabel (bddVar node)
+          let (wLo, wHi) = weights ! unVarLabel (bddVar node)
           loVal <- wmcM weights (bddLow node)
           hiVal <- wmcM weights (bddHigh node)
           return ((wLo .*. loVal) .+. (wHi .*. hiVal))

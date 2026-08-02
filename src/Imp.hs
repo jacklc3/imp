@@ -1,7 +1,7 @@
 -- | Single-import entry point for Imp.
 --
 --   @
---   {-\# LANGUAGE QualifiedDo, RebindableSyntax \#-}
+--   {-\# LANGUAGE DataKinds, QualifiedDo, RebindableSyntax \#-}
 --   import Imp
 --   @
 --

@@ -139,6 +139,7 @@ mkNode :: BDDNode -> BDDM BDD
 mkNode node@(BDDNode v lo hi)
   | lo == hi = return lo
   -- Normalize nodes to never have a complemented low edge.
+  | BDDTrue <- lo = bddNot <$> mkNode (BDDNode v (bddNot lo) (bddNot hi))
   | BDDComp _ <- lo = bddNot <$> mkNode (BDDNode v (bddNot lo) (bddNot hi))
   | otherwise = do
       mgr <- get

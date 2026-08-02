@@ -13,22 +13,23 @@ enabling reasoning under ambiguity in settings like decision-making, planning, a
 
 | Concept | Description |
 |---------|-------------|
-| **Graded monad DSL** | Programs have type `Imp (g :: [Symbol]) a`, where `g` is a type-level set of *Knightian names* tracking sources of adversarial uncertainty. Uses `QualifiedDo` for ergonomic do-notation. |
-| **BDD compilation** | Both probabilistic flips and Knightian choices compile to BDD variables. Probabilistic variables get weights for WMC whereas Knightian variables are left free. |
-| **Credal sets** | Inference computes the full credal set by enumerating Knightian valuations, giving exact lower and upper probabilities for any event. |
-| **AD via semirings** | WMC is parameterised over a semiring. Instantiating with dual numbers gives gradients through the inference algorithm. |
-| **Approximate inference** | Interval-valued WMC provides sound outer approximations, avoiding the exponential enumeration of exact inference. |
+| **Graded Monad DSL** | Programs have type `Imp (g :: [Symbol]) a`, where `g` is a type-level set of *Knightian names* tracking sources of adversarial uncertainty. Uses `QualifiedDo` for ergonomic do-notation. |
+| **BDD Compilation** | Both probabilistic flips and Knightian choices compile to BDD variables. Probabilistic variables get weights for WMC whereas Knightian variables are left free. |
+| **Semiring-parametric Inference** | Inference is performed via semiring-parametric WMC enabling different inference methods based on the instantiation. |
+| **Enumeration via Probabilities** | Computes the full credal set by enumerating Knightian valuations, giving exact lower and upper probabilities. |
+| **Optimization via Dual Numbers** | Performs gradient ascent over the Knightian weights to compute probability bounds. |
+| **Approximation via Intervals** | Uses interval arithmetic to give a sound outer approximation of interval bounds in one WMC pass. |
+| **Symbolic via Polynomials** | Recovers polynomial representation of the credal set for later optimization (i.e. by a corner search). |
 
 ## Quick start
 
 ```haskell
-{-# LANGUAGE QualifiedDo #-}
-{-# LANGUAGE RebindableSyntax #-}
+{-# LANGUAGE DataKinds, QualifiedDo, RebindableSyntax #-}
 import Imp
 
 data Ball = Red | Black | Yellow deriving (Eq, Ord, Show)
 
--- Ellsberg's urn: 30 red, 60 black/yellow (unknown split)
+-- Ellsberg's urn: 30 red, 60 either black or yellow
 ellsberg :: Imp '["split"] Ball
 ellsberg = Imp.do
   isRed   <- flip (1/3)
@@ -74,13 +75,15 @@ cabal build
 # Run the test suite
 cabal test
 
-# Run the visualization tool (generates index.html with credal set plots and BDD diagrams)
+# Dev tooling below
+
+# Benchmarks (each emits CSV to stdout: N,method,time_s):
+cabal run bench-ellsberg  # n-way Ellsberg, N = 2..15
+cabal run bench-robot     # n-step robot IMDP, N = 1..8
+
+# Visualization tool (generates index.html with credal set plots and BDD diagrams)
 cabal run viz
 open index.html
-
-# Run benchmarks (each emits CSV to stdout: N,method,time_s)
-cabal run bench-robot     # n-step robot IMDP, N = 1..8
-cabal run bench-ellsberg  # n-way Ellsberg stick-break, N = 2..15
 ```
 
 ## Modules
@@ -104,31 +107,29 @@ cabal run bench-ellsberg  # n-way Ellsberg stick-break, N = 2..15
 
 ## GHC extensions
 
-Users need only two pragmas plus one import:
+Users need only three pragmas plus one import:
 
 ```haskell
-{-# LANGUAGE QualifiedDo #-}
-{-# LANGUAGE RebindableSyntax #-}
+{-# LANGUAGE DataKinds, QualifiedDo, RebindableSyntax #-}
 import Imp
 ```
 
 The single import provides both unqualified access to everything (DSL combinators, `ifThenElse` for `RebindableSyntax`, and the inference API) and the `Imp.` qualifier that `QualifiedDo` desugaring uses (`Imp.do`, `Imp.return`).
+`RebindableSyntax` also rebinds ordinary monadic do, so write driver code in a separate module, or `import qualified Prelude as P` and use `P.do` for `IO`.
 
 Internally, the library uses `DataKinds`, `DerivingStrategies`, `GADTs`, and `TypeFamilies` as cabal default-extensions, plus per-file `UndecidableInstances` and `AllowAmbiguousTypes` where needed.
 
 ## Main features
 
-### Probabilistic flips
+### Probabilistic and Knightian choices
 
 `flip p` creates a coin flip that returns `True` with probability `p`.
-
-### Knightian choices and intervals
-
-`knight @"name"` creates a binary adversarial choice. `interval @"name" lo hi` is shorthand for a Bernoulli with unknown probability in `[lo, hi]`.
+`knight @"name"` creates a Knightian binary choice returning `True` with unknown probability.
+`interval @"name" lo hi` is shorthand for a Bernoulli with unknown probability in `[lo, hi]`.
 
 ### Conditioning
 
-`observe` conditions on a Boolean being `True`, analogous to `observe` in other PPLs:
+`observe` conditions on a Boolean being `True`:
 
 ```haskell
 conditioned :: Imp '["bias"] Bool
@@ -140,7 +141,8 @@ conditioned = Imp.do
 
 ### Tagging and iteration
 
-`tag @"name"` scopes all Knightian choices in a subprogram under a tag, enabling reuse. Combinators like `foldN`, `scanN`, and `foldMN` iterate over numbered tags for multi-step models:
+`tag @"name"` scopes all Knightian choices in a subprogram under a tag, enabling reuse.
+Combinators like `foldN`, `scanN`, and `foldMN` iterate over numbered tags for multi-step models:
 
 ```haskell
 -- Robot taking 5 steps with interval transition probabilities
@@ -159,12 +161,12 @@ trajectory = scanN @5 @"step" dynamics startPos step
 | `marginalApprox` | Sound outer approximation via interval WMC | O(\|BDD\|) |
 | `intervalProbabilityApprox` | Sound outer approximation of P(event) | O(\|BDD\|) |
 | `intervalExpectationApprox` | Sound outer approximation of E[f] | O(\|BDD\|) |
-| `marginalSymbolic` | Exact per-value bounds via symbolic WMC (single BDD pass) | O(\|BDD\|) + corner search |
-| `intervalProbabilitySymbolic` | Exact lower/upper P(event) via symbolic WMC | O(\|BDD\|) + corner search |
-| `intervalExpectationSymbolic` | Exact lower/upper E[f] via symbolic WMC | O(\|BDD\|) + corner search |
-| `credalVertices` | The distributions per Knightian valuations | O(2^k x \|BDD\|) |
-| `optimizeProbability` | Gradient-based optimization over the credal set | iterative |
-| `optimizeExpectation` | Gradient-based optimization of expectations | iterative |
+| `marginalSymbolic` | Exact per-value bounds via symbolic WMC | O(\|BDD\|) + O(2^k) corner search |
+| `intervalProbabilitySymbolic` | Exact lower/upper P(event) via symbolic WMC | O(\|BDD\|) + O(2^k) corner search |
+| `intervalExpectationSymbolic` | Exact lower/upper E[f] via symbolic WMC | O(\|BDD\|) + O(2^k) corner search |
+| `credalVertices` | The distributions per Knightian valuation | O(2^k x \|BDD\|) |
+| `optimizeProbability` | Gradient-based optimization over the credal set | steps x O(\|BDD\|) |
+| `optimizeExpectation` | Gradient-based optimization of expectations | steps x O(\|BDD\|) |
 
 Where *k* = number of Knightian variables.
 
