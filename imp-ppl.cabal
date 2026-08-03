@@ -5,13 +5,13 @@ synopsis:      Imprecise probabilistic programming via BDDs
 description:
   A DSL for discrete probabilistic programs with Knightian uncertainty,
   where some probabilities are not precisely known. Programs compile to
-  binary decision diagrams, and inference computes credal sets: exact
-  lower and upper probabilities and expectations via weighted model
-  counting over a choice of semirings.
+  binary decision diagrams, and inference computes credal sets,
+  and lower and upper probabilities via semiring-parametric weighted
+  model counting.
 license:       MIT
 license-file:  LICENSE
 author:        Jack Liell-Cock
-maintainer:    jack.liell-cock@cs.ox.ac.uk
+maintainer:    jackliellcock@gmail.com
 category:      Statistics
 homepage:      https://github.com/jacklc3/imp
 bug-reports:   https://github.com/jacklc3/imp/issues
@@ -86,7 +86,7 @@ executable viz
   default-language: GHC2021
   ghc-options: -Wall
 
--- Shared benchmark pipeline (timing, runner, formatting).
+-- Shared benchmark pipeline.
 common bench-common
   if !flag(dev)
     buildable: False
