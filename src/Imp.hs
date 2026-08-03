@@ -18,7 +18,7 @@ module Imp
   , module Imp.Inference
   ) where
 
-import Prelude hiding (return, (>>=), (>>), flip)
+import Prelude hiding (return, (>>=), (>>), flip, fmap, (<$>))
 import Imp.DSL
   ( Imp
   , flip
@@ -31,6 +31,8 @@ import Imp.DSL
   , return
   , (>>=)
   , (>>)
+  , fmap
+  , (<$>)
   )
 import Imp.DSL.Combinators
   ( MapName(..)

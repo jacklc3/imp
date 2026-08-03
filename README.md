@@ -114,7 +114,7 @@ Users need only three pragmas plus one import:
 import Imp
 ```
 
-The single import provides both unqualified access to everything (DSL combinators, `ifThenElse` for `RebindableSyntax`, and the inference API) and the `Imp.` qualifier that `QualifiedDo` desugaring uses (`Imp.do`, `Imp.return`).
+The single import provides both unqualified access (DSL combinators, `ifThenElse` for `RebindableSyntax`, and the inference API) and the `Imp.` qualifier that `QualifiedDo` desugaring uses (`Imp.do`, `Imp.return`).
 `RebindableSyntax` also rebinds ordinary monadic do, so write driver code in a separate module, or `import qualified Prelude as P` and use `P.do` for `IO`.
 
 Internally, the library uses `DataKinds`, `DerivingStrategies`, `GADTs`, and `TypeFamilies` as cabal default-extensions, plus per-file `UndecidableInstances` and `AllowAmbiguousTypes` where needed.
@@ -178,7 +178,7 @@ See `Imp.Examples.*` for worked examples:
 - **Ellsberg:** the classic ambiguity-aversion paradox (30 red, 60 black/yellow unknown split)
 - **Knightian:** `dependent`/`independent` showing how Knightian names control correlation
 - **IMDP:** robot navigation on a line with interval transition probabilities, including compositional reuse via `tag`
-- **Iteration:** random walks using `intervalMap` (graded `mapM`)
+- **Iteration:** random walks using `intervalMap`
 - **MontyHall:** Monty Hall problem with Knightian host bias
 - **Polytope:** composed interval choices forming higher-dimensional credal sets
 - **TwoChild:** an imprecise variant of the two-child problem, demonstrating `observe`
@@ -186,13 +186,15 @@ See `Imp.Examples.*` for worked examples:
 ## Accompanying paper
 
 The library accompanies the paper [Imprecise Probabilistic Programming, Precisely (Functional Pearl)](https://doi.org/10.1145/3828698).
-The corresponding code is tagged [`icfp2026`](https://github.com/jacklc3/imp/tree/icfp2026), and has since changed from the papertas follows.
+The corresponding code is tagged [`icfp2026`](https://github.com/jacklc3/imp/tree/icfp2026).
+The current version differs from the paper as follows.
 
 | Name | Change |
 |------|--------|
 | `compile` | Returns a tuple of BDD manager, variable weights, Knightian variable indices, and worlds as a map rather than an association list |
-| `wmc`, `wmcBatch` | Take a `Weight -> (s, s)` interpretation of the probability/Knightian weights into the semiring, rather than `WMCParams`; `wmcBatch` works over any `Traversable` |
+| `wmc`, `wmcBatch` | Take a `Weight -> (s, s)` interpretation of the probability/Knightian weights into the semiring, rather than `WMCParams`; added `wmcBatch` for `Traversable`s |
 | `ProbS` | Renamed from `RealS` |
+| `foldMN` | Renamed from `foldmN` |
 | `preciseMarginal`, `credalVertices` | Return maps instead of association lists |
 | `marginal`, `marginalApprox`, `marginalSymbolic` | Return maps of lower/upper pairs instead of lists of triples |
 | `optimizeExpectation`, `optimizeProbability` | Renamed from `credalOptimize*`, take the program as the first argument, and return maps of Knightian weights rather than association lists |

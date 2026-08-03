@@ -103,9 +103,7 @@ bddIteExpand f g h = do
         _                         -> bdd
   lo <- bddIte (cofactor False f nf) (cofactor False g ng) (cofactor False h nh)
   hi <- bddIte (cofactor True  f nf) (cofactor True  g ng) (cofactor True  h nh)
-  if lo == hi
-    then return lo
-    else mkNode (BDDNode topV lo hi)
+  mkNode (BDDNode topV lo hi)
 
 -- | Restrict a BDD by fixing a variable to True or False.
 bddRestrict :: BDD -> VarLabel -> Bool -> BDDM BDD
@@ -121,9 +119,7 @@ bddRestrict bdd var val = do
       | otherwise -> do
           lo' <- bddRestrict lo var val
           hi' <- bddRestrict hi var val
-          if lo' == hi'
-            then return lo'
-            else mkNode (BDDNode v lo' hi')
+          mkNode (BDDNode v lo' hi')
 
 -- | Look up a BDD reference.
 lookupNode :: BDD -> BDDM (Maybe BDDNode)

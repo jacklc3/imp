@@ -1,11 +1,11 @@
--- | Tests the example programs in Imp.Examples.*
+-- | Facts about the example programs in Imp.Examples.*
 module Test.Examples (tests) where
 
 import Data.List (nub, sort)
 import qualified Data.Map.Strict as Map
 import Test.Tasty
 import Test.Tasty.HUnit
-import Test.Util (assertApprox, lookupOr0, roundDist)
+import Test.Util (assertApprox, assertBounds, assertDist, assertMap, roundDist)
 import Imp.Inference
 import Imp.Examples.Basic as Basic
 import Imp.Examples.Ellsberg as E
@@ -19,13 +19,21 @@ import Imp.Examples.TwoChild as TC
 tests :: TestTree
 tests = testGroup "Examples"
   [ testGroup "Basic"
-    [ testCase "fairCoin: P(True) = 0.5" $ do
-        let dist = preciseMarginal Basic.fairCoin
-        assertApprox "P(True)" 0.5 (lookupOr0 True dist)
+    [ testCase "fairCoin" $
+        assertDist "fairCoin" [(False, 0.5), (True, 0.5)] (preciseMarginal Basic.fairCoin)
 
-    , testCase "twoCoins: P(True,True) = 0.25" $ do
-        let dist = preciseMarginal Basic.twoCoins
-        assertApprox "P(T,T)" 0.25 (lookupOr0 (True, True) dist)
+    , testCase "biasedCoin" $
+        assertDist "biasedCoin" [(False, 0.3), (True, 0.7)]
+          (preciseMarginal Basic.biasedCoin)
+
+    , testCase "twoCoins: uniform over the four pairs" $
+        assertDist "twoCoins"
+          [ ((False, False), 0.25), ((False, True), 0.25)
+          , ((True, False), 0.25), ((True, True), 0.25) ]
+          (preciseMarginal Basic.twoCoins)
+
+    , testCase "coinOr: P(True) = 0.75" $
+        assertDist "coinOr" [(False, 0.25), (True, 0.75)] (preciseMarginal Basic.coinOr)
     ]
 
   , testGroup "Knightian names"
@@ -37,16 +45,6 @@ tests = testGroup "Examples"
           , Map.fromList [(K.Blue, 0.5), (K.Green, 0.5), (K.Red, 0.0)]
           ]
 
-    , testCase "dependent: P(R) in [0, 1]" $ do
-        let (lo, hi) = intervalProbability K.dependent (== K.Red)
-        assertApprox "lower" 0.0 lo
-        assertApprox "upper" 1.0 hi
-
-    , testCase "dependent: P(G) in [0, 0.5]" $ do
-        let (lo, hi) = intervalProbability K.dependent (== K.Green)
-        assertApprox "lower" 0.0 lo
-        assertApprox "upper" 0.5 hi
-
     , testCase "independent: quadrilateral, 4 vertices" $ do
         let verts = credalVertices K.independent
         length verts @?= 4
@@ -57,187 +55,158 @@ tests = testGroup "Examples"
           , Map.fromList [(K.Blue, 0.5), (K.Green, 0.5), (K.Red, 0.0)]
           ]
 
-    , testCase "independent: P(R) in [0, 1]" $ do
-        let (lo, hi) = intervalProbability K.independent (== K.Red)
-        assertApprox "lower" 0.0 lo
-        assertApprox "upper" 1.0 hi
-
-    , testCase "independent: P(G) in [0, 0.5] (same as dependent)" $ do
-        let (lo, hi) = intervalProbability K.independent (== K.Green)
-        assertApprox "lower" 0.0 lo
-        assertApprox "upper" 0.5 hi
-
     , testCase "independent is strictly larger than dependent" $ do
-        let verts = credalVertices K.independent
-            hasAsymmetric = any (\dist ->
-              let g = lookupOr0 K.Green dist
-                  b = lookupOr0 K.Blue dist
-              in abs (g - b) > 0.01) verts
-        hasAsymmetric @? "independent should have vertices where G /= B"
+        let dep = map roundDist (credalVertices K.dependent)
+            ind = map roundDist (credalVertices K.independent)
+        all (`elem` ind) dep @? "every dependent vertex is an independent one"
+        length (nub ind) > length (nub dep) @? "independent has strictly more vertices"
+
+    , testCase "sharing a name does not change the marginals, only the joint" $ do
+        let bounds = [ (K.Red, (0.0, 1.0)), (K.Green, (0.0, 0.5)), (K.Blue, (0.0, 0.5)) ]
+        assertMap "dependent" bounds (marginal K.dependent)
+        assertMap "independent" bounds (marginal K.independent)
+
+    , testCase "dependent: E[score]" $
+        assertBounds "E" (0.25, 1.0)
+          (intervalExpectation K.dependent
+             (\v -> case v of K.Red -> 1.0; K.Green -> 0.5; K.Blue -> 0.0))
     ]
 
   , testGroup "MontyHall"
-    [ testCase "P(switch wins) in [2/3, 2/3]" $ do
-        let (lo, hi) = intervalProbability MH.montyHall (== True)
-        assertApprox "lower" (2/3) lo
-        assertApprox "upper" (2/3) hi
+    [ testCase "P(switch wins) = 2/3 regardless of host bias" $
+        assertMap "montyHall" [(False, (1/3, 1/3)), (True, (2/3, 2/3))]
+          (marginal MH.montyHall)
     ]
 
   , testGroup "TwoChild"
-    [ testCase "P(both boys | at least one) in [0, 1/2]" $ do
-        let (lo, hi) = intervalProbability TC.twoChild (== True)
-        assertApprox "lower" 0      lo
-        assertApprox "upper" (1/2)  hi
+    [ testCase "P(at least one boy) in [0, 1/2]" $
+        assertMap "twoChild" [(False, (0.5, 1.0)), (True, (0.0, 0.5))]
+          (marginal TC.twoChild)
 
     , testCase "credal vertices: P(True) takes values 0 and 1/2" $ do
         let verts = credalVertices TC.twoChild
-            probTrue = sort [ lookupOr0 True v | v <- verts ]
-        case probTrue of
-          [a, b] -> do
-            assertApprox "min" 0     a
-            assertApprox "max" (1/2) b
-          _ -> assertFailure $ "expected 2 vertices, got " ++ show (length verts)
+        sort (map (Map.findWithDefault 0 True) verts) @?= [0.0, 0.5]
     ]
 
   , testGroup "Polytope"
-    [ testCase "polytope: 4 vertices" $ do
+    [ testCase "polytope: 4 vertices, all summing to 1" $ do
         let verts = credalVertices P.polytope
         length verts @?= 4
-
-    , testCase "polytope: P(R) in [0.2, 0.8]" $ do
-        let (lo, hi) = intervalProbability P.polytope (== P.Red)
-        assertApprox "lower" 0.2 lo
-        assertApprox "upper" 0.8 hi
-
-    , testCase "polytope: all probabilities sum to 1" $ do
-        let verts = credalVertices P.polytope
         mapM_ (\dist -> assertApprox "sum" 1.0 (sum dist)) verts
 
-    , testCase "polytope2: 8 vertices" $ do
+    , testCase "polytope: marginal bounds" $
+        assertMap "polytope"
+          [ (P.Red, (0.2, 0.8)), (P.Green, (0.06, 0.56)), (P.Blue, (0.06, 0.56)) ]
+          (marginal P.polytope)
+
+    , testCase "polytope2: 8 vertices, all distinct" $ do
         let verts = credalVertices P.polytope2
         length verts @?= 8
+        length (nub (map roundDist verts)) @?= 8
+
+    , testCase "polytope2: Red picks up the fall-through branch" $
+        assertMap "polytope2"
+          [ (P.Red, (0.4, 0.82)), (P.Green, (0.1, 0.4)), (P.Blue, (0.05, 0.32)) ]
+          (marginal P.polytope2)
     ]
 
-  , testGroup "Expectations"
-    [ testCase "polytope: E[R-score] bounds" $ do
-        let (lo, hi) = intervalExpectation P.polytope
-                          (\v -> case v of P.Red -> 1.0; _ -> 0.0)
-        assertApprox "lower" 0.2 lo
-        assertApprox "upper" 0.8 hi
-
-    , testCase "dependent: E[nonuniform score]" $ do
-        let (lo, hi) = intervalExpectation K.dependent
-                          (\v -> case v of K.Red -> 1.0; K.Green -> 0.5; K.Blue -> 0.0)
-        assertApprox "lower" 0.25 lo
-        assertApprox "upper" 1.0 hi
-    ]
-
-  , testGroup "Iteration (vertex collapse)"
+  , testGroup "Iteration"
     [ testCase "walk1: 2 valuations, 2 distinct vertices" $ do
         let verts = credalVertices Iter.walk1
         length verts @?= 2
         length (nub (map roundDist verts)) @?= 2
+        assertMap "walk1" [(0, (0.3, 0.7)), (1, (0.3, 0.7))] (marginal Iter.walk1)
 
-    , testCase "walk2: 4 valuations, 3 distinct (symmetric collapse)" $ do
+    , testCase "walk2: 4 valuations, 3 distinct" $ do
         let verts = credalVertices Iter.walk2
         length verts @?= 4
         length (nub (map roundDist verts)) @?= 3
+        assertMap "walk2" [(0, (0.09, 0.49)), (1, (0.42, 0.58)), (2, (0.09, 0.49))]
+          (marginal Iter.walk2)
 
-    , testCase "walk3: 8 valuations, 4 distinct (symmetric collapse)" $ do
+    , testCase "walk3: 8 valuations, 4 distinct" $ do
         let verts = credalVertices Iter.walk3
         length verts @?= 8
         length (nub (map roundDist verts)) @?= 4
+        assertMap "walk3"
+          [ (0, (0.027, 0.343)), (1, (0.189, 0.469))
+          , (2, (0.189, 0.469)), (3, (0.027, 0.343)) ]
+          (marginal Iter.walk3)
 
-    , testCase "walk3Asym: 8 valuations, 8 distinct (asymmetry breaks collapse)" $ do
+    , testCase "walk3Asym: 8 valuations, 8 distinct" $ do
         let verts = credalVertices Iter.walk3Asym
         length verts @?= 8
         length (nub (map roundDist verts)) @?= 8
+        assertMap "walk3Asym"
+          [ (0, (0.0135, 0.3465)), (1, (0.1695, 0.4995))
+          , (2, (0.1695, 0.4995)), (3, (0.0135, 0.3465)) ]
+          (marginal Iter.walk3Asym)
     ]
 
   , testGroup "Ellsberg paradox"
-    [ testCase "credal set: 2 vertices (line segment)" $ do
-        let verts = credalVertices E.ellsberg
-        length verts @?= 2
+    [ testCase "credal set: 2 vertices" $
+        length (credalVertices E.ellsberg) @?= 2
 
-    , testCase "P(Red) = [1/3, 1/3] (precise)" $ do
-        let (lo, hi) = intervalProbability E.ellsberg (== E.Red)
-        assertApprox "lower" (1/3) lo
-        assertApprox "upper" (1/3) hi
+    , testCase "Red is precise, Black and Yellow are maximally imprecise" $
+        assertMap "ellsberg"
+          [ (E.Red, (1/3, 1/3)), (E.Black, (0.0, 2/3)), (E.Yellow, (0.0, 2/3)) ]
+          (marginal E.ellsberg)
 
-    , testCase "P(Black) = [0, 2/3] (maximally imprecise)" $ do
-        let (lo, hi) = intervalProbability E.ellsberg (== E.Black)
-        assertApprox "lower" 0.0 lo
-        assertApprox "upper" (2/3) hi
+    , testCase "P(Black or Yellow) = [2/3, 2/3]" $
+        assertBounds "P"  (2/3, 2/3)
+          (intervalProbability E.ellsberg (\b -> b == E.Black || b == E.Yellow))
 
-    , testCase "P(Black∨Yellow) = [2/3, 2/3] (precise complement)" $ do
-        let (lo, hi) = intervalProbability E.ellsberg (\b -> b == E.Black || b == E.Yellow)
-        assertApprox "lower" (2/3) lo
-        assertApprox "upper" (2/3) hi
-
-    , testCase "ambiguity aversion: known gambles have precise expectations" $ do
-        let (loR, hiR) = intervalExpectation E.ellsberg
-                           (\b -> if b == E.Red then 1.0 else 0.0)
-        assertApprox "I lower" (1/3) loR
-        assertApprox "I upper" (1/3) hiR
-        let (loBY, hiBY) = intervalExpectation E.ellsberg
-                             (\b -> if b == E.Black || b == E.Yellow then 1.0 else 0.0)
-        assertApprox "IV lower" (2/3) loBY
-        assertApprox "IV upper" (2/3) hiBY
+    , testCase "ambiguity aversion: known gambles are precise" $ do
+        assertBounds "I (bet Red)" (1/3, 1/3)
+          (intervalExpectation E.ellsberg (\b -> if b == E.Red then 1.0 else 0.0))
+        assertBounds "II (bet Black)" (0.0, 2/3)
+          (intervalExpectation E.ellsberg (\b -> if b == E.Black then 1.0 else 0.0))
+        assertBounds "IV (bet Black or Yellow)" (2/3, 2/3)
+          (intervalExpectation E.ellsberg
+             (\b -> if b == E.Black || b == E.Yellow then 1.0 else 0.0))
     ]
 
-  , testGroup "Interval MDP (robot)"
+  , testGroup "Interval MDP"
     [ testCase "simpleRobot: 4 valuations, 3 distinct" $ do
         let verts = credalVertices IMDP.simpleRobot
         length verts @?= 4
         length (nub (map roundDist verts)) @?= 3
+
+    , testCase "simpleRobot: marginal bounds" $
+        assertMap "simpleRobot"
+          [ (IMDP.P0, (0.01, 0.16)), (IMDP.P1, (0.18, 0.48)), (IMDP.P2, (0.36, 0.81)) ]
+          (marginal IMDP.simpleRobot)
 
     , testCase "simpleRobot3: 8 valuations, 4 distinct" $ do
         let verts = credalVertices IMDP.simpleRobot3
         length verts @?= 8
         length (nub (map roundDist verts)) @?= 4
 
-    , testCase "simpleRobot: P(reach goal) in [0.36, 0.81]" $ do
-        let (lo, hi) = intervalProbability IMDP.simpleRobot (== IMDP.P2)
-        assertApprox "lower" 0.36 lo
-        assertApprox "upper" 0.81 hi
-
-    , testCase "simpleRobot3: E[position] bounds" $ do
-        let (lo, hi) = intervalExpectation IMDP.simpleRobot3
-                          (\v -> case v of IMDP.P0 -> 0; IMDP.P1 -> 1; IMDP.P2 -> 2)
-        lo < hi @? "lower expectation < upper expectation"
-        lo > 0.5 @? "lower expectation > 0.5 (robot makes some progress)"
-        hi < 2.0 @? "upper expectation < 2 (not certain to reach goal)"
+    , testCase "simpleRobot3: E[position]" $ do
+        assertMap "simpleRobot3"
+          [ (IMDP.P0, (0.001, 0.064)), (IMDP.P1, (0.027, 0.288))
+          , (IMDP.P2, (0.648, 0.972)) ]
+          (marginal IMDP.simpleRobot3)
+        assertBounds "E[position]" (1.584, 1.971)
+          (intervalExpectation IMDP.simpleRobot3
+             (\v -> case v of IMDP.P0 -> 0; IMDP.P1 -> 1; IMDP.P2 -> 2))
     ]
 
-  , testGroup "Compositional robot (tag)"
-    [ testCase "complexRobot: 16 valuations (2^4 Knightian choices)" $ do
+  , testGroup "Compositional robot"
+    [ testCase "complexRobot: 16 valuations" $ do
         let verts = credalVertices IMDP.complexRobot
         length verts @?= 16
-
-    , testCase "complexRobot: all probabilities sum to 1" $ do
-        let verts = credalVertices IMDP.complexRobot
         mapM_ (\dist -> assertApprox "sum" 1.0 (sum dist)) verts
 
-    , testCase "complexRobot: P(reach goal) bounds via intervalProbability" $ do
-        let (lo, hi) = intervalProbability IMDP.complexRobot (== IMDP.P2)
-        lo >= 0.0 @? "lower >= 0"
-        hi <= 1.0 @? "upper <= 1"
-        lo < hi   @? "nontrivial bounds"
+    , testCase "complexRobot: exact marginal bounds" $
+        assertMap "complexRobot"
+          [ (IMDP.P0, (0.04, 0.3)), (IMDP.P1, (0.288, 0.5)), (IMDP.P2, (0.25, 0.64)) ]
+          (marginal IMDP.complexRobot)
 
-    , testCase "complexRobot: enumeration matches symbolic backend" $ do
-        let (lo1, hi1) = intervalProbability IMDP.complexRobot (== IMDP.P2)
-            (lo2, hi2) = intervalProbabilitySymbolic IMDP.complexRobot (== IMDP.P2)
-        assertApprox "lower" lo1 lo2
-        assertApprox "upper" hi1 hi2
-
-    , testCase "complexRobot: exact marginal bounds from P0" $ do
-        let m = marginal IMDP.complexRobot
-        mapM_ (\(v, (elo, ehi)) -> do
-                  let (lo, hi) = Map.findWithDefault (0, 0) v m
-                  assertApprox ("lower " ++ show v) elo lo
-                  assertApprox ("upper " ++ show v) ehi hi)
-              [ (IMDP.P0, (0.04,  0.3))
-              , (IMDP.P1, (0.288, 0.5))
-              , (IMDP.P2, (0.25,  0.64)) ]
+    , testCase "complexRobot: P(reach goal) = [0.25, 0.64]" $ do
+        assertBounds "enumeration" (0.25, 0.64)
+          (intervalProbability IMDP.complexRobot (== IMDP.P2))
+        assertBounds "symbolic" (0.25, 0.64)
+          (intervalProbabilitySymbolic IMDP.complexRobot (== IMDP.P2))
     ]
   ]

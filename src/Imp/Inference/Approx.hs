@@ -70,6 +70,4 @@ intervalExpectationApprox prog score =
       scores    = map fst reachable
       (los, his) = unzip [ if s >= 0 then (s * lo, s * hi) else (s * hi, s * lo)
                          | (s, (lo, hi)) <- reachable ]
-  in if null scores
-       then error "No feasible probabilities"
-       else (max (minimum scores) (sum los), min (maximum scores) (sum his))
+  in (max (minimum scores) (sum los), min (maximum scores) (sum his))

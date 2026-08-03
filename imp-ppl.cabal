@@ -117,14 +117,18 @@ test-suite test
   main-is: Main.hs
   other-modules:
     Test.BDD
-    Test.Inference
+    Test.Combinators
+    Test.DSL
     Test.Examples
+    Test.Inference
+    Test.Semiring
     Test.Util
   build-depends:
     base,
     imp-ppl,
     containers,
     mtl,
+    vector >= 0.13 && < 0.14,
     tasty >= 1.4 && < 1.6,
     tasty-hunit >= 0.10 && < 0.11
   default-language: GHC2021

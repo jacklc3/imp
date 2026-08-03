@@ -13,9 +13,10 @@ module Imp.DSL
   , (Imp.DSL.>>=)
   , (Imp.DSL.>>)
   , Imp.DSL.fmap
+  , (Imp.DSL.<$>)
   ) where
 
-import Prelude hiding (return, (>>=), (>>), flip, fmap)
+import Prelude hiding (return, (>>=), (>>), flip, fmap, (<$>))
 import Data.Proxy (Proxy(..))
 import GHC.TypeLits (KnownSymbol, Symbol)
 import Imp.DSL.Grade (Merge, Union, TagAll)
@@ -48,6 +49,11 @@ m >> n = ImpBind m (const n)
 -- | Graded functor map.
 fmap :: Ord a => (a -> b) -> Imp g a -> Imp g b
 fmap f m = ImpBind m (ImpReturn . f)
+
+-- | Operator form of the graded functor map.
+infixl 4 <$>
+(<$>) :: Ord a => (a -> b) -> Imp g a -> Imp g b
+(<$>) = fmap
 
 -- | Probabilistic coin flip with probability p of True.
 flip :: Double -> Imp '[] Bool
