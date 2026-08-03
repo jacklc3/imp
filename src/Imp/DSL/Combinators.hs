@@ -76,14 +76,14 @@ type family ConcatMapTag (tags :: [Symbol]) (k :: [Symbol]) :: [Symbol] where
 --   mapName \@'[\"x\", \"y\"] knight   -- two independent Knightian choices
 --   @
 class MapName (names :: [Symbol]) where
-  mapName :: (forall n. KnownSymbol n => Imp '[n] a) -> Imp names [a]
+  mapName :: Ord a => (forall n. KnownSymbol n => Imp '[n] a) -> Imp names [a]
 
 instance MapName '[] where
   mapName _ = ImpReturn []
 
 instance (KnownSymbol n, MapName ns, Merge '[n] ns ~ (n ': ns)) => MapName (n ': ns) where
   mapName f = ImpBind (f @n) $ \x ->
-    ImpMap (x :) (mapName @ns f)
+    ImpBind (mapName @ns f) (ImpReturn . (x :))
 
 -- | Independent Knightian choice per name.
 knightMap :: MapName names => Imp names [Bool]
@@ -115,7 +115,8 @@ intervalN lo hi = intervalMap @(GenNames n base) lo hi
 --     Imp.return pos'
 --   @
 class TagFoldM (tags :: [Symbol]) (g :: [Symbol]) where
-  tagFoldM :: Imp g a -> b -> (b -> a -> Imp '[] b) -> Imp (ConcatMapTag tags g) b
+  tagFoldM :: (Ord a, Ord b)
+           => Imp g a -> b -> (b -> a -> Imp '[] b) -> Imp (ConcatMapTag tags g) b
 
 instance TagFoldM '[] g where
   tagFoldM _ acc _ = ImpReturn acc
@@ -129,7 +130,7 @@ instance ( KnownSymbol t
 
 -- | @foldMN \@n \@base prog acc f@: numbered monadic fold.
 foldMN :: forall n base g a b.
-  TagFoldM (GenNames n base) g =>
+  (TagFoldM (GenNames n base) g, Ord a, Ord b) =>
   Imp g a -> b -> (b -> a -> Imp '[] b) -> Imp (ConcatMapTag (GenNames n base) g) b
 foldMN = tagFoldM @(GenNames n base) @g
 
@@ -138,7 +139,7 @@ foldMN = tagFoldM @(GenNames n base) @g
 --   @
 --   tagFold \@'[\"move1\", \"move2\"] robotDynamics P0 step3
 --   @
-tagFold :: forall tags g a b. TagFoldM tags g =>
+tagFold :: forall tags g a b. (TagFoldM tags g, Ord a, Ord b) =>
   Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag tags g) b
 tagFold prog acc f = tagFoldM @tags prog acc (\b a -> ImpReturn (f b a))
 
@@ -147,34 +148,35 @@ tagFold prog acc f = tagFoldM @tags prog acc (\b a -> ImpReturn (f b a))
 --   @
 --   tagMap \@'[\"move1\", \"move2\", \"move3\"] robotDynamics
 --   @
-tagMap :: forall tags g a. TagFoldM tags g => Imp g a -> Imp (ConcatMapTag tags g) [a]
-tagMap prog = ImpMap reverse (tagFold @tags prog [] (\as a -> a : as))
+tagMap :: forall tags g a. (TagFoldM tags g, Ord a)
+       => Imp g a -> Imp (ConcatMapTag tags g) [a]
+tagMap prog = ImpBind (tagFold @tags prog [] (\as a -> a : as)) (ImpReturn . reverse)
 
 -- | Graded left scan over tagged subprograms.
 --
 --   @
 --   tagScan \@'[\"move1\", \"move2\", \"move3\"] robotDynamics P1 step3
 --   @
-tagScan :: forall tags g a b. TagFoldM tags g =>
+tagScan :: forall tags g a b. (TagFoldM tags g, Ord a, Ord b) =>
   Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag tags g) [b]
 tagScan prog acc f =
-  ImpMap (reverse . snd) $
-    tagFold @tags prog (acc, []) (\(b, bs) a -> let b' = f b a in (b', b' : bs))
+  ImpBind (tagFold @tags prog (acc, []) (\(b, bs) a -> let b' = f b a in (b', b' : bs)))
+          (ImpReturn . reverse . snd)
 
 -- | @tagN \@n \@base prog@: numbered tag iteration.
 tagN :: forall n base g a.
-  TagFoldM (GenNames n base) g =>
+  (TagFoldM (GenNames n base) g, Ord a) =>
   Imp g a -> Imp (ConcatMapTag (GenNames n base) g) [a]
 tagN = tagMap @(GenNames n base)
 
 -- | @foldN \@n \@base prog acc f@: numbered fold over tagged subprograms.
 foldN :: forall n base g a b.
-  TagFoldM (GenNames n base) g =>
+  (TagFoldM (GenNames n base) g, Ord a, Ord b) =>
   Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag (GenNames n base) g) b
 foldN = tagFold @(GenNames n base) @g
 
 -- | @scanN \@n \@base prog acc f@: numbered scan over tagged subprograms.
 scanN :: forall n base g a b.
-  TagFoldM (GenNames n base) g =>
+  (TagFoldM (GenNames n base) g, Ord a, Ord b) =>
   Imp g a -> b -> (b -> a -> b) -> Imp (ConcatMapTag (GenNames n base) g) [b]
 scanN = tagScan @(GenNames n base) @g

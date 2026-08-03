@@ -91,9 +91,9 @@ tests = testGroup "Inference"
     ]
 
   , testGroup "Approximate (sound outer bounds)"
-    [ testCase "marginalApprox contains exact marginal bounds (robotTagged2)" $ do
-        let exact  = marginal IMDP.robotTagged2
-            approx = marginalApprox IMDP.robotTagged2
+    [ testCase "marginalApprox contains exact marginal bounds (complexRobot)" $ do
+        let exact  = marginal IMDP.complexRobot
+            approx = marginalApprox IMDP.complexRobot
         Map.keys approx @?= Map.keys exact
         mapM_ (\(v, ((elo, ehi), (alo, ahi))) -> do
                   alo <= elo + 1e-9 @?
@@ -104,16 +104,16 @@ tests = testGroup "Inference"
                      ++ " for " ++ show v))
               (Map.toList (Map.intersectionWith (,) exact approx))
 
-    , testCase "intervalProbabilityApprox contains exact bounds (robotTagged2 goal)" $ do
-        let (elo, ehi) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
-            (alo, ahi) = intervalProbabilityApprox IMDP.robotTagged2 (== IMDP.P2)
+    , testCase "intervalProbabilityApprox contains exact bounds (complexRobot goal)" $ do
+        let (elo, ehi) = intervalProbability IMDP.complexRobot (== IMDP.P2)
+            (alo, ahi) = intervalProbabilityApprox IMDP.complexRobot (== IMDP.P2)
         alo <= elo + 1e-9 @? ("approx lo " ++ show alo ++ " > exact lo " ++ show elo)
         ahi >= ehi - 1e-9 @? ("approx hi " ++ show ahi ++ " < exact hi " ++ show ehi)
 
     , testCase "intervalExpectationApprox contains exact bounds (mixed-sign reward)" $ do
         let reward v = case v of IMDP.P2 -> 10; IMDP.P1 -> -1; _ -> 0
-            (elo, ehi) = intervalExpectation IMDP.robotTagged2 reward
-            (alo, ahi) = intervalExpectationApprox IMDP.robotTagged2 reward
+            (elo, ehi) = intervalExpectation IMDP.complexRobot reward
+            (alo, ahi) = intervalExpectationApprox IMDP.complexRobot reward
         alo <= elo + 1e-9 @? ("approx lo " ++ show alo ++ " > exact lo " ++ show elo)
         ahi >= ehi - 1e-9 @? ("approx hi " ++ show ahi ++ " < exact hi " ++ show ehi)
 
@@ -129,10 +129,10 @@ tests = testGroup "Inference"
           let (_weights, prob) = optimizeProbability E.ellsberg (== E.Red) 200 0.1
           assertApprox "P(Red)" (1/3) prob
 
-      , testCase "robotTagged2: ascent finds prob within credal set bounds" $ do
-          let (weights, prob) = optimizeProbability IMDP.robotTagged2 (== IMDP.P2) 200 0.1
+      , testCase "complexRobot: ascent finds prob within credal set bounds" $ do
+          let (weights, prob) = optimizeProbability IMDP.complexRobot (== IMDP.P2) 200 0.1
           length weights @?= 4
-          let (lo, hi) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
+          let (lo, hi) = intervalProbability IMDP.complexRobot (== IMDP.P2)
           prob >= lo - 0.01 @?
             ("prob " ++ show prob ++ " below lower bound " ++ show lo)
           prob <= hi + 0.01 @?
@@ -147,18 +147,18 @@ tests = testGroup "Inference"
       ]
 
     , testGroup "Expectation (real-valued scoring)"
-      [ testCase "robotTagged2: maximize reward (goal=+10, P1=-1, P0=0)" $ do
+      [ testCase "complexRobot: maximize reward (goal=+10, P1=-1, P0=0)" $ do
           let reward v = case v of IMDP.P2 -> 10; IMDP.P1 -> -1; _ -> 0
-          let (weights, val) = optimizeExpectation IMDP.robotTagged2 reward 200 0.1
+          let (weights, val) = optimizeExpectation IMDP.complexRobot reward 200 0.1
           length weights @?= 4
-          let (_, exactHi) = intervalExpectation IMDP.robotTagged2 reward
+          let (_, exactHi) = intervalExpectation IMDP.complexRobot reward
           abs (val - exactHi) < 0.1 @?
             ("expected val ~" ++ show exactHi ++ ", got " ++ show val)
 
-      , testCase "robotTagged2: minimize reward (descent)" $ do
+      , testCase "complexRobot: minimize reward (descent)" $ do
           let reward v = case v of IMDP.P2 -> 10; IMDP.P1 -> -1; _ -> 0
-          let (_weights, val) = optimizeExpectation IMDP.robotTagged2 reward 200 (-0.1)
-          let (exactLo, _) = intervalExpectation IMDP.robotTagged2 reward
+          let (_weights, val) = optimizeExpectation IMDP.complexRobot reward 200 (-0.1)
+          let (exactLo, _) = intervalExpectation IMDP.complexRobot reward
           abs (val - exactLo) < 0.1 @?
             ("expected val ~" ++ show exactLo ++ ", got " ++ show val)
 

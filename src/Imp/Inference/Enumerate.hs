@@ -53,20 +53,22 @@ bounds (x:xs) = foldl' step (x, x) xs
 -- | Precise marginal distribution. Only for programs with no Knightian choices.
 preciseMarginal :: Ord a => Imp '[] a -> Map a Double
 preciseMarginal prog =
-  let (mgr, weights, _, events) = compile prog
-      counts = unProb <$> wmcBatch probWeights mgr weights events
+  let (mgr, weights, _, worlds) = compile prog
+      counts = unProb <$> wmcBatch probWeights mgr weights worlds
       total  = sum counts
-  in Map.filter (> 0) ((/ total) <$> counts)
+  in if total > 0
+       then Map.filter (> 0) ((/ total) <$> counts)
+       else error "No feasible probabilities"
 
 -- | Compute the vertices of the credal set, one distribution per
 --   feasible Knightian valuation.  The extreme points are a subset
 --   of these.
 credalVertices :: Ord a => Imp g a -> [Map a Double]
 credalVertices prog =
-  let (mgr, weights, _, events) = compile prog
+  let (mgr, weights, _, worlds) = compile prog
       valuations = sequence [ [(VarLabel k, False), (VarLabel k, True)]
                             | (k, Knight _) <- IntMap.toList weights ]
-      condition val = traverse (\bdd -> foldM cachedRestrict bdd val) events
+      condition val = traverse (\bdd -> foldM cachedRestrict bdd val) worlds
       (valEvents, mgr') =
         runState (evalStateT (mapM condition valuations) Map.empty) mgr
       counts = unProb <$> wmcBatch probWeights mgr' weights (Compose valEvents)
@@ -89,6 +91,6 @@ intervalExpectation prog score =
 
 -- | Exact per-value marginal bounds, by valuation enumeration.
 marginal :: Ord a => Imp g a -> Map a (Double, Double)
-marginal prog =
-  bounds <$> Map.unionsWith (++)
-    [ (\x -> [x]) <$> d | d <- credalVertices prog ]
+marginal prog = case credalVertices prog of
+  []    -> error "No feasible probabilities"
+  dists -> bounds <$> Map.unionsWith (++) [ (\x -> [x]) <$> d | d <- dists ]

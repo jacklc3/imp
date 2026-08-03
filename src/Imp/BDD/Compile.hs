@@ -20,11 +20,8 @@ import Imp.BDD.Builder
 import Imp.BDD.WMC (Weight(..))
 import Imp.DSL (Imp(..))
 
--- | A world: a possible return value paired with its BDD guard.
-type World a = (a, BDD)
-
--- | Compiled program: manager, variable weights, knight variables and index,
---   and each value's event BDD.
+-- | Compiled result: BDD manager, variable weights, Knightan variables and index,
+--   and the worlds: each return value with its BDD guard.
 type Compiled a = (BDDManager, IntMap Weight, Map String Int, Map a BDD)
 
 -- | State accumulated during compilation.
@@ -43,14 +40,12 @@ initState = CompileState IntMap.empty Map.empty
 
 type CompileM = ReaderT CompileEnv (StateT CompileState BDDM)
 
--- | Compile an Imp program and combine each value's world guards into its event BDD.
+-- | Compile an Imp program to its worlds, one guard per return value.
 compile :: Ord a => Imp g a -> Compiled a
 compile prog =
   let comp = runStateT (runReaderT (compileM prog) (CompileEnv "")) initState
       ((worlds, st), mgr) = runState comp emptyManager
-      guards = Map.fromListWith (++) [(v, [g]) | (v, g) <- worlds]
-      (events, mgr') = runState (traverse bddAny guards) mgr
-  in (mgr', csWeights st, snd <$> csKnights st, events)
+  in (mgr, csWeights st, snd <$> csKnights st, worlds)
 
 -- | Lift a BDD-manager action into the compile monad.
 liftBDDM :: BDDM a -> CompileM a
@@ -88,27 +83,22 @@ knightVar = do
       return var
 
 -- | Compile a program to worlds.
-compileM :: Imp g a -> CompileM [World a]
+compileM :: Ord a => Imp g a -> CompileM (Map a BDD)
 compileM = \case
-  ImpReturn a -> return [(a, BDDTrue)]
-  ImpMap f m -> do
-    worlds <- compileM m
-    return [(f v, g) | (v, g) <- worlds]
+  ImpReturn a -> return (Map.singleton a BDDTrue)
   ImpFlip p -> do
     v <- flipVar p
-    return [(True, v), (False, bddNot v)]
+    return (Map.fromList [(True, v), (False, bddNot v)])
   ImpKnight (_ :: Proxy n) -> do
     v <- knightVar @n
-    return [(True, v), (False, bddNot v)]
+    return (Map.fromList [(True, v), (False, bddNot v)])
   ImpObserve b ->
-    return [((), if b then BDDTrue else BDDFalse)]
+    return (Map.singleton () (if b then BDDTrue else BDDFalse))
   ImpBind m f -> do
-    mWorlds <- compileM m
-    fmap concat $ mapM (\(a, g) -> do
-      fWorlds <- compileM (f a)
-      mapM (\(b, g') -> do
-        gAnd <- liftBDDM (bddAnd g g')
-        return (b, gAnd)) fWorlds) mWorlds
+    worlds <- compileM m
+    conjoined <- mapM (\(a, g) -> traverse (liftBDDM . bddAnd g) =<< compileM (f a))
+                      (Map.toList worlds)
+    liftBDDM (traverse bddAny (Map.unionsWith (++) [ (: []) <$> c | c <- conjoined ]))
   ImpTag (_ :: Proxy t) inner -> do
     resolvedTag <- resolveName (symbolVal (Proxy :: Proxy t))
     local (\env -> env { ceTag = resolvedTag }) (compileM inner)

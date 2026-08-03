@@ -3,7 +3,7 @@
 Imprecise probabilistic programming via BDDs in Haskell.
 
 **Imp** is a domain-specific language for discrete probabilistic programs with *Knightian uncertainty*, where some probabilities are not precisely known.
-Programs compile to binary decision diagrams (BDDs) for exact inference via weighted model counting.
+Programs compile to binary decision diagrams (BDDs) for inference via weighted model counting.
 
 Unlike standard probabilistic programming, **Imp** computes *credal sets*.
 These are convex sets of distributions that capture all possibilities consistent with the specified uncertainty,
@@ -17,7 +17,7 @@ enabling reasoning under ambiguity in settings like decision-making, planning, a
 | **BDD Compilation** | Both probabilistic flips and Knightian choices compile to BDD variables. Probabilistic variables get weights for WMC whereas Knightian variables are left free. |
 | **Semiring-parametric Inference** | Inference is performed via semiring-parametric WMC enabling different inference methods based on the instantiation. |
 | **Enumeration via Probabilities** | Computes the full credal set by enumerating Knightian valuations, giving exact lower and upper probabilities. |
-| **Optimization via Dual Numbers** | Performs gradient ascent over the Knightian weights to compute probability bounds. |
+| **Optimization via Dual Numbers** | Performs gradient ascent over the Knightian weights to search for probability bounds. |
 | **Approximation via Intervals** | Uses interval arithmetic to give a sound outer approximation of interval bounds in one WMC pass. |
 | **Symbolic via Polynomials** | Recovers polynomial representation of the credal set for later optimization (i.e. by a corner search). |
 
@@ -75,7 +75,7 @@ cabal build
 # Run the test suite
 cabal test
 
-# Dev tooling below
+# Dev tooling below (requires the git checkout, which enables the `dev` flag)
 
 # Benchmarks (each emits CSV to stdout: N,method,time_s):
 cabal run bench-ellsberg  # n-way Ellsberg, N = 2..15
@@ -146,7 +146,7 @@ Combinators like `foldN`, `scanN`, and `foldMN` iterate over numbered tags for m
 
 ```haskell
 -- Robot taking 5 steps with interval transition probabilities
-trajectory :: Imp '["step1.d", "step2.d", "step3.d", "step4.d", "step5.d"] [Pos]
+trajectory :: Imp '["step1.d", "step2.d", "step3.d", "step4.d", "step5.d"] [Position]
 trajectory = scanN @5 @"step" dynamics startPos step
 ```
 
@@ -161,12 +161,12 @@ trajectory = scanN @5 @"step" dynamics startPos step
 | `marginalApprox` | Sound outer approximation via interval WMC | O(\|BDD\|) |
 | `intervalProbabilityApprox` | Sound outer approximation of P(event) | O(\|BDD\|) |
 | `intervalExpectationApprox` | Sound outer approximation of E[f] | O(\|BDD\|) |
-| `marginalSymbolic` | Exact per-value bounds via symbolic WMC | O(\|BDD\|) + O(2^k) corner search |
-| `intervalProbabilitySymbolic` | Exact lower/upper P(event) via symbolic WMC | O(\|BDD\|) + O(2^k) corner search |
-| `intervalExpectationSymbolic` | Exact lower/upper E[f] via symbolic WMC | O(\|BDD\|) + O(2^k) corner search |
-| `credalVertices` | The distributions per Knightian valuation | O(2^k x \|BDD\|) |
-| `optimizeProbability` | Gradient-based optimization over the credal set | steps x O(\|BDD\|) |
-| `optimizeExpectation` | Gradient-based optimization of expectations | steps x O(\|BDD\|) |
+| `marginalSymbolic` | Exact per-value bounds via symbolic WMC | O(2^k x \|BDD\|) |
+| `intervalProbabilitySymbolic` | Exact lower/upper P(event) via symbolic WMC | O(2^k x \|BDD\|) |
+| `intervalExpectationSymbolic` | Exact lower/upper E[f] via symbolic WMC | O(2^k x \|BDD\|) |
+| `credalVertices` | The distributions per feasible Knightian valuation | O(2^k x \|BDD\|) |
+| `optimizeProbability` | Gradient-based optimization over the credal set | O(steps x k x \|BDD\|) |
+| `optimizeExpectation` | Gradient-based optimization of expectations | O(steps x k x \|BDD\|) |
 
 Where *k* = number of Knightian variables.
 
@@ -182,3 +182,20 @@ See `Imp.Examples.*` for worked examples:
 - **MontyHall:** Monty Hall problem with Knightian host bias
 - **Polytope:** composed interval choices forming higher-dimensional credal sets
 - **TwoChild:** an imprecise variant of the two-child problem, demonstrating `observe`
+
+## Accompanying paper
+
+The library accompanies the paper [Imprecise Probabilistic Programming, Precisely (Functional Pearl)](https://doi.org/10.1145/3828698).
+The corresponding code is tagged [`icfp2026`](https://github.com/jacklc3/imp/tree/icfp2026), and has since changed from the papertas follows.
+
+| Name | Change |
+|------|--------|
+| `compile` | Returns a tuple of BDD manager, variable weights, Knightian variable indices, and worlds as a map rather than an association list |
+| `wmc`, `wmcBatch` | Take a `Weight -> (s, s)` interpretation of the probability/Knightian weights into the semiring, rather than `WMCParams`; `wmcBatch` works over any `Traversable` |
+| `ProbS` | Renamed from `RealS` |
+| `preciseMarginal`, `credalVertices` | Return maps instead of association lists |
+| `marginal`, `marginalApprox`, `marginalSymbolic` | Return maps of lower/upper pairs instead of lists of triples |
+| `optimizeExpectation`, `optimizeProbability` | Renamed from `credalOptimize*`, take the program as the first argument, and return maps of Knightian weights rather than association lists |
+| `(>>=)`, `(>>)` | Carry an `Ord` constraint, permitting intermediate grouping of worlds in `compile`, which prevents BDD variable blow-up |
+| `Imp.Inference.Symbolic` | Implemented the polynomial semiring and corner search that the paper left for future work |
+| Empty credal set | Now uniformly throws an error when inferring bounds |

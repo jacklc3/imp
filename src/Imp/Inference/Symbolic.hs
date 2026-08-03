@@ -31,8 +31,8 @@ polyWeights w = case w of
 -- | Each value's count polynomial together with the total-mass polynomial.
 compilePolys :: Ord a => Imp g a -> (Map a PolyS, PolyS)
 compilePolys prog =
-  let (mgr, weights, _, events) = compile prog
-      counts = wmcBatch polyWeights mgr weights events
+  let (mgr, weights, _, worlds) = compile prog
+      counts = wmcBatch polyWeights mgr weights worlds
   in (counts, sumS (Map.elems counts))
 
 -- | Exact per-value marginal bounds, computed symbolically.

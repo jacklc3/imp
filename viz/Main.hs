@@ -135,15 +135,15 @@ ellsbergSection =
 
 imdpSection :: String
 imdpSection =
-  let layer :: String -> String -> Imp g Pos -> CredalLayer
+  let layer :: String -> String -> Imp g Position -> CredalLayer
       layer name color robot = CredalLayer
         (name ++ ": " ++ show (nDistinct (credalVertices robot)) ++ " distinct")
         color (bary3 (P0, P1, P2) robot)
       simplex = simplexSVG ("Start (0)", "Mid (1)", "Goal (2)")
-        [ layer "robot3" "#2E7D32" IMDP.robot3
-        , layer "robot2" "#C62828" IMDP.robot2
+        [ layer "simpleRobot3" "#2E7D32" IMDP.simpleRobot3
+        , layer "simpleRobot" "#C62828" IMDP.simpleRobot
         ]
-      reachRow :: Int -> Imp g Pos -> String -> String
+      reachRow :: Int -> Imp g Position -> String -> String
       reachRow n robot choices =
         let (lo, hi) = intervalProbability robot (== P2)
         in "    <tr><td>" ++ show n ++ "</td><td>[" ++ showRound3 lo ++ ", "
@@ -164,8 +164,8 @@ imdpSection =
     , "  <p class=\"legend\">Lower/upper probability of reaching the goal (position 2).</p>"
     , "  <table class=\"api\">"
     , "    <tr><th>Steps</th><th>P(reach goal)</th><th>Knightian choices</th></tr>"
-    , reachRow 2 IMDP.robot2 "t\x2081, t\x2082"
-    , reachRow 3 IMDP.robot3 "t\x2081, t\x2082, t\x2083"
+    , reachRow 2 IMDP.simpleRobot "t\x2081, t\x2082"
+    , reachRow 3 IMDP.simpleRobot3 "t\x2081, t\x2082, t\x2083"
     , "  </table>"
     , "  <p class=\"legend\">Symmetric intervals cause vertex collapse:"
     , "    with identical step intervals, (hi,lo) and (lo,hi) give the same distribution.</p>"
@@ -277,8 +277,8 @@ srcEllsberg = unlines
 
 srcRobot :: String
 srcRobot = unlines
-  [ "robot2 :: Imp '[\"t1\", \"t2\"] Pos"
-  , "robot2 = Imp.do"
+  [ "simpleRobot :: Imp '[\"t1\", \"t2\"] Position"
+  , "simpleRobot = Imp.do"
   , "  move1 <- interval @\"t1\" 0.6 0.9"
   , "  let pos1 = step P0 move1"
   , "  move2 <- interval @\"t2\" 0.6 0.9"

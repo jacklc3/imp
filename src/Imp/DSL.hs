@@ -24,8 +24,7 @@ import Imp.DSL.Grade (Merge, Union, TagAll)
 -- a type-level list of Symbols tracking which Knightian names this program uses.
 data Imp (g :: [Symbol]) a where
   ImpReturn  :: a -> Imp '[] a
-  ImpBind    :: Imp g1 a -> (a -> Imp g2 b) -> Imp (Merge g1 g2) b
-  ImpMap     :: (a -> b) -> Imp g a -> Imp g b
+  ImpBind    :: Ord a => Imp g1 a -> (a -> Imp g2 b) -> Imp (Merge g1 g2) b
   ImpFlip    :: !Double -> Imp '[] Bool
   ImpKnight  :: KnownSymbol n => Proxy n -> Imp '[n] Bool
   ImpObserve :: Bool -> Imp '[] ()
@@ -38,17 +37,17 @@ return = ImpReturn
 
 -- | Graded monad bind.
 infixl 1 >>=
-(>>=) :: Imp g1 a -> (a -> Imp g2 b) -> Imp (Merge g1 g2) b
+(>>=) :: Ord a => Imp g1 a -> (a -> Imp g2 b) -> Imp (Merge g1 g2) b
 (>>=) = ImpBind
 
 -- | Graded monad sequence.
 infixl 1 >>
-(>>) :: Imp g1 a -> Imp g2 b -> Imp (Merge g1 g2) b
+(>>) :: Ord a => Imp g1 a -> Imp g2 b -> Imp (Merge g1 g2) b
 m >> n = ImpBind m (const n)
 
--- | Graded functor map (explicit for efficiency).
-fmap :: (a -> b) -> Imp g a -> Imp g b
-fmap = ImpMap
+-- | Graded functor map.
+fmap :: Ord a => (a -> b) -> Imp g a -> Imp g b
+fmap f m = ImpBind m (ImpReturn . f)
 
 -- | Probabilistic coin flip with probability p of True.
 flip :: Double -> Imp '[] Bool

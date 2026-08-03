@@ -186,23 +186,23 @@ tests = testGroup "Examples"
     ]
 
   , testGroup "Interval MDP (robot)"
-    [ testCase "robot2: 4 valuations, 3 distinct" $ do
-        let verts = credalVertices IMDP.robot2
+    [ testCase "simpleRobot: 4 valuations, 3 distinct" $ do
+        let verts = credalVertices IMDP.simpleRobot
         length verts @?= 4
         length (nub (map roundDist verts)) @?= 3
 
-    , testCase "robot3: 8 valuations, 4 distinct" $ do
-        let verts = credalVertices IMDP.robot3
+    , testCase "simpleRobot3: 8 valuations, 4 distinct" $ do
+        let verts = credalVertices IMDP.simpleRobot3
         length verts @?= 8
         length (nub (map roundDist verts)) @?= 4
 
-    , testCase "robot2: P(reach goal) in [0.36, 0.81]" $ do
-        let (lo, hi) = intervalProbability IMDP.robot2 (== IMDP.P2)
+    , testCase "simpleRobot: P(reach goal) in [0.36, 0.81]" $ do
+        let (lo, hi) = intervalProbability IMDP.simpleRobot (== IMDP.P2)
         assertApprox "lower" 0.36 lo
         assertApprox "upper" 0.81 hi
 
-    , testCase "robot3: E[position] bounds" $ do
-        let (lo, hi) = intervalExpectation IMDP.robot3
+    , testCase "simpleRobot3: E[position] bounds" $ do
+        let (lo, hi) = intervalExpectation IMDP.simpleRobot3
                           (\v -> case v of IMDP.P0 -> 0; IMDP.P1 -> 1; IMDP.P2 -> 2)
         lo < hi @? "lower expectation < upper expectation"
         lo > 0.5 @? "lower expectation > 0.5 (robot makes some progress)"
@@ -210,30 +210,34 @@ tests = testGroup "Examples"
     ]
 
   , testGroup "Compositional robot (tag)"
-    [ testCase "robotTagged2: 16 valuations (2^4 Knightian choices)" $ do
-        let verts = credalVertices IMDP.robotTagged2
+    [ testCase "complexRobot: 16 valuations (2^4 Knightian choices)" $ do
+        let verts = credalVertices IMDP.complexRobot
         length verts @?= 16
 
-    , testCase "robotTagged2: all probabilities sum to 1" $ do
-        let verts = credalVertices IMDP.robotTagged2
+    , testCase "complexRobot: all probabilities sum to 1" $ do
+        let verts = credalVertices IMDP.complexRobot
         mapM_ (\dist -> assertApprox "sum" 1.0 (sum dist)) verts
 
-    , testCase "robotTagged2: P(reach goal) bounds via intervalProbability" $ do
-        let (lo, hi) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
+    , testCase "complexRobot: P(reach goal) bounds via intervalProbability" $ do
+        let (lo, hi) = intervalProbability IMDP.complexRobot (== IMDP.P2)
         lo >= 0.0 @? "lower >= 0"
         hi <= 1.0 @? "upper <= 1"
         lo < hi   @? "nontrivial bounds"
 
-    , testCase "robotTagged2: enumeration matches symbolic backend" $ do
-        let (lo1, hi1) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
-            (lo2, hi2) = intervalProbabilitySymbolic IMDP.robotTagged2 (== IMDP.P2)
+    , testCase "complexRobot: enumeration matches symbolic backend" $ do
+        let (lo1, hi1) = intervalProbability IMDP.complexRobot (== IMDP.P2)
+            (lo2, hi2) = intervalProbabilitySymbolic IMDP.complexRobot (== IMDP.P2)
         assertApprox "lower" lo1 lo2
         assertApprox "upper" hi1 hi2
 
-    , testCase "robotTagged2: robot starts at P1 (not P0)" $ do
-        let (_loP0, hiP0) = intervalProbability IMDP.robotTagged2 (== IMDP.P0)
-            (_loP2, hiP2) = intervalProbability IMDP.robotTagged2 (== IMDP.P2)
-        hiP0 > 0.0 @? "can reach P0 (backwards)"
-        hiP2 > 0.0 @? "can reach P2 (forwards)"
+    , testCase "complexRobot: exact marginal bounds from P0" $ do
+        let m = marginal IMDP.complexRobot
+        mapM_ (\(v, (elo, ehi)) -> do
+                  let (lo, hi) = Map.findWithDefault (0, 0) v m
+                  assertApprox ("lower " ++ show v) elo lo
+                  assertApprox ("upper " ++ show v) ehi hi)
+              [ (IMDP.P0, (0.04,  0.3))
+              , (IMDP.P1, (0.288, 0.5))
+              , (IMDP.P2, (0.25,  0.64)) ]
     ]
   ]

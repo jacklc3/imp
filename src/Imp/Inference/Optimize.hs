@@ -6,7 +6,10 @@ module Imp.Inference.Optimize
   , optimizeProbability
   ) where
 
+import Control.Applicative ((<|>))
+import Control.Monad (guard)
 import Data.Bool (bool)
+import Data.Maybe (fromMaybe)
 import Data.Ord (clamp)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
@@ -21,11 +24,11 @@ import Imp.Semiring
 dualConst :: Double -> DualS
 dualConst x = DualS x V.empty
 
--- | Dual number division returning zero on non-positive denominator.
-dualDiv :: DualS -> DualS -> DualS
+-- | Dual number division; undefined for a non-positive denominator.
+dualDiv :: DualS -> DualS -> Maybe DualS
 dualDiv (DualS a da) (DualS b db)
-  | b <= 0    = DualS 0 (V.replicate (V.length da) 0)
-  | otherwise = DualS (a / b) (V.zipWith (\a' b' -> (a' * b - a * b') / (b * b)) da db)
+  | b <= 0    = Nothing
+  | otherwise = Just (DualS (a / b) (V.zipWith (\a' b' -> (a' * b - a * b') / (b * b)) da db))
 
 -- | The dual-number reading of the variable weights at the given parameters.
 dualWeights :: V.Vector Double -> Weight -> (DualS, DualS)
@@ -52,15 +55,16 @@ optimizeExpectation :: Ord a
                     -> Double           -- ^ learning rate
                     -> (Map String Double, Double)
 optimizeExpectation prog score steps lr =
-  let (mgr, weights, knights, events) = compile prog
-      go n params =
-        let counts = wmcBatch (dualWeights params) mgr weights events
+  let (mgr, weights, knights, worlds) = compile prog
+      params0 = V.replicate (Map.size knights) 0.5
+      go n params = do
+        let counts = wmcBatch (dualWeights params) mgr weights worlds
             aggr   = sumS [ dualConst (score v) .*. count | (v, count) <- Map.toList counts ]
-            DualS e de = dualDiv aggr (sumS (Map.elems counts))
-        in if n <= 0 || V.sum (V.map (\x -> x * x) de) < 1e-12
-             then ((params V.!) <$> knights, e)
-             else go (n - 1) (V.zipWith (\p dp -> clamp (0, 1) (p + lr * dp)) params de)
-  in go steps (V.replicate (Map.size knights) 0.5)
+        DualS e de <- dualDiv aggr (sumS (Map.elems counts))
+        let params'  = V.zipWith (\p dp -> clamp (0, 1) (p + lr * dp)) params de
+            continue = n > 0 && V.sum (V.map (\x -> x * x) de) > 1e-12
+        (guard continue >> go (n - 1) params') <|> Just ((params V.!) <$> knights, e)
+  in fromMaybe (error "No feasible probabilities") (go steps params0)
 
 -- | Gradient ascent over the Knightian variables to maximize P(event).
 optimizeProbability :: Ord a
