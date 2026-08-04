@@ -35,5 +35,6 @@ type family UnionH (o :: Ordering) (x :: Symbol) (xs :: [Symbol])
 
 -- | Prepend every symbol in a list with a tag and dot separator.
 type family TagAll (tag :: Symbol) (xs :: [Symbol]) :: [Symbol] where
-  TagAll _ '[]       = '[]
-  TagAll t (x ': xs) = AppendSymbol t (AppendSymbol "." x) ': TagAll t xs
+  TagAll _  '[]       = '[]
+  TagAll "" xs        = xs
+  TagAll t  (x ': xs) = AppendSymbol t (AppendSymbol "." x) ': TagAll t xs

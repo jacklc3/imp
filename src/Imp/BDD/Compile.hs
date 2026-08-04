@@ -100,7 +100,8 @@ compileM = \case
                       (Map.toList worlds)
     liftBDDM (traverse bddAny (Map.unionsWith (++) [ (: []) <$> c | c <- conjoined ]))
   ImpTag (_ :: Proxy t) inner -> do
-    resolvedTag <- resolveName (symbolVal (Proxy :: Proxy t))
+    let baseTag = symbolVal (Proxy :: Proxy t)
+    resolvedTag <- if null baseTag then asks ceTag else resolveName baseTag
     local (\env -> env { ceTag = resolvedTag }) (compileM inner)
   ImpBranch True  t _ -> compileM t
   ImpBranch False _ f -> compileM f

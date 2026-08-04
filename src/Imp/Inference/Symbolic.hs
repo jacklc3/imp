@@ -3,6 +3,9 @@
 --   Bounds are extracted by optimizing the objective over the parameter box corners.
 --
 --   Throws an error if the evidence is unsatisfiable, i.e. the credal set is empty.
+--
+--   Corner feasibility is decided numerically, so a probability below @1e-15@
+--   of the polynomial's coefficient scale is treated as infeasible and dropped.
 module Imp.Inference.Symbolic
   ( marginalSymbolic
   , intervalProbabilitySymbolic

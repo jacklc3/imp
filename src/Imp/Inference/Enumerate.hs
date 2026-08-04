@@ -1,6 +1,7 @@
 -- | Exact credal inference by enumerating Knightian valuations.
 --
---   Throws an error if the evidence is unsatisfiable, i.e. the credal set is empty.
+--   The functions returning bounds throw an error if the evidence is
+--   unsatisfiable, i.e. the credal set is empty.
 module Imp.Inference.Enumerate
   ( preciseMarginal
   , credalVertices
