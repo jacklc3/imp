@@ -1,4 +1,6 @@
 -- | Exact credal inference by enumerating Knightian valuations.
+--
+--   Throws an error if the evidence is unsatisfiable, i.e. the credal set is empty.
 module Imp.Inference.Enumerate
   ( preciseMarginal
   , credalVertices
@@ -51,6 +53,8 @@ bounds (x:xs) = foldl' step (x, x) xs
   where step (!mn, !mx) y = (min mn y, max mx y)
 
 -- | Precise marginal distribution. Only for programs with no Knightian choices.
+--   Outcomes with probability zero are omitted, unlike 'marginal', which reports
+--   every reachable return value.
 preciseMarginal :: Ord a => Imp '[] a -> Map a Double
 preciseMarginal prog =
   let (mgr, weights, _, worlds) = compile prog

@@ -1,6 +1,8 @@
 -- | Exact credal inference via a symbolic (multilinear-polynomial) semiring.
 --
 --   Bounds are extracted by optimizing the objective over the parameter box corners.
+--
+--   Throws an error if the evidence is unsatisfiable, i.e. the credal set is empty.
 module Imp.Inference.Symbolic
   ( marginalSymbolic
   , intervalProbabilitySymbolic
@@ -58,17 +60,18 @@ optimizeRatio :: PolyS -> PolyS -> (Double, Double)
 optimizeRatio den num =
   let mask = foldl' (.|.) 0 (Map.keys (unPoly num) ++ Map.keys (unPoly den))
       free = [ i | i <- takeWhile (\i -> bit i <= mask) [0 ..], testBit mask i ]
-  in case cornerRatios free den num of
+      eps  = 1e-15 * sum (map abs (Map.elems (unPoly den)))
+  in case cornerRatios eps free den num of
        []     -> error "No feasible probabilities"
        ratios -> (minimum ratios, maximum ratios)
 
 -- | Ratio at every feasible corner reachable by fixing the free parameters to @0@ and @1@.
-cornerRatios :: [Int] -> PolyS -> PolyS -> [Double]
-cornerRatios [] den num =
-  let constDen = constTerm den in [ constTerm num / constDen | constDen > 0 ]
-cornerRatios (i : rest) den num =
-     cornerRatios rest (substPoly i False den) (substPoly i False num)
-  ++ cornerRatios rest (substPoly i True  den) (substPoly i True  num)
+cornerRatios :: Double -> [Int] -> PolyS -> PolyS -> [Double]
+cornerRatios eps [] den num =
+  let constDen = constTerm den in [ constTerm num / constDen | constDen > eps ]
+cornerRatios eps (i : rest) den num =
+     cornerRatios eps rest (substPoly i False den) (substPoly i False num)
+  ++ cornerRatios eps rest (substPoly i True  den) (substPoly i True  num)
 
 -- | The constant term (value once every parameter is fixed).
 constTerm :: PolyS -> Double

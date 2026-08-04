@@ -1,12 +1,16 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
 -- | Polytope credal sets from composed intervals.
-module Imp.Examples.Polytope where
+module Imp.Examples.Polytope
+  ( Three(..)
+  , polytope
+  , polytope2
+  ) where
 
 import Imp
 
 -- | Three-valued outcome.
 data Three = Red | Green | Blue
-  deriving (Eq, Ord, Show)
+  deriving stock (Eq, Ord, Show)
 
 -- | Two independent intervals composed to give an imprecise distribution.
 polytope :: Imp '["p", "q"] Three

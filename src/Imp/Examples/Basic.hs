@@ -1,6 +1,11 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
 -- | Simple coin-flip programs with no Knightian uncertainty.
-module Imp.Examples.Basic where
+module Imp.Examples.Basic
+  ( fairCoin
+  , twoCoins
+  , biasedCoin
+  , coinOr
+  ) where
 
 import Imp
 

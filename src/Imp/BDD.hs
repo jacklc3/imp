@@ -20,11 +20,11 @@ data BDD
   | BDDFalse
   | BDDRef  !NodeId   -- ^ positive reference
   | BDDComp !NodeId   -- ^ complemented reference
-  deriving (Eq, Ord, Show)
+  deriving stock (Eq, Ord, Show)
 
 -- | Internal BDD node: variable, low child, and high child.
 data BDDNode = BDDNode
   { bddVar  :: !VarLabel
   , bddLow  :: !BDD
   , bddHigh :: !BDD
-  } deriving (Eq, Ord, Show)
+  } deriving stock (Eq, Ord, Show)

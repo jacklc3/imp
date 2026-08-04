@@ -30,7 +30,7 @@ data BDDManager = BDDManager
   , uniqueTable :: !(Map BDDNode NodeId)
   , iteCache    :: !(Map (BDD, BDD, BDD) BDD)
   , nextVarId   :: !Int
-  } deriving (Show)
+  } deriving stock (Show)
 
 -- | A manager with no nodes or variables.
 emptyManager :: BDDManager

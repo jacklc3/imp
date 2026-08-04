@@ -24,7 +24,7 @@ enabling reasoning under ambiguity in settings like decision-making, planning, a
 ## Quick start
 
 ```haskell
-{-# LANGUAGE DataKinds, QualifiedDo, RebindableSyntax #-}
+{-# LANGUAGE DataKinds, QualifiedDo, RebindableSyntax, TypeApplications #-}
 import Imp
 
 data Ball = Red | Black | Yellow deriving (Eq, Ord, Show)
@@ -91,6 +91,7 @@ open index.html
 | Module | Description |
 |--------|-------------|
 | `Imp` | Single-import entry point: custom prelude, DSL combinators, and the inference API |
+| `Imp.Prelude` | The standard `Prelude` minus the six names the DSL replaces |
 | `Imp.DSL` | Graded monad GADT, `flip`, `knight`, `interval`, `observe`, `tag` |
 | `Imp.DSL.Grade` | Type-level grade algebra: `Merge`, `Union`, `TagAll` |
 | `Imp.DSL.Combinators` | Iteration combinators: `mapName`, `intervalMap`, `foldN`, `scanN`, `foldMN` |
@@ -107,15 +108,15 @@ open index.html
 
 ## GHC extensions
 
-Users need only three pragmas plus one import:
+Users need only four pragmas plus one import:
 
 ```haskell
-{-# LANGUAGE DataKinds, QualifiedDo, RebindableSyntax #-}
+{-# LANGUAGE DataKinds, QualifiedDo, RebindableSyntax, TypeApplications #-}
 import Imp
 ```
 
 The single import provides both unqualified access (DSL combinators, `ifThenElse` for `RebindableSyntax`, and the inference API) and the `Imp.` qualifier that `QualifiedDo` desugaring uses (`Imp.do`, `Imp.return`).
-`RebindableSyntax` also rebinds ordinary monadic do, so write driver code in a separate module, or `import qualified Prelude as P` and use `P.do` for `IO`.
+`RebindableSyntax` also rebinds ordinary monadic do, so put driver code in a separate module importing `Imp.Inference` (not `Imp`, which shadows `return`, `flip`, and `fmap`), or keep one module and use `import qualified Prelude as P` with `P.do` for `IO`.
 
 Internally, the library uses `DataKinds`, `DerivingStrategies`, `GADTs`, and `TypeFamilies` as cabal default-extensions, plus per-file `UndecidableInstances` and `AllowAmbiguousTypes` where needed.
 
@@ -185,7 +186,7 @@ See `Imp.Examples.*` for worked examples:
 
 ## Accompanying paper
 
-The library accompanies the paper [Imprecise Probabilistic Programming, Precisely (Functional Pearl)](https://doi.org/10.1145/3828698).
+The library accompanies the paper [Imprecise Probabilistic Programming, Precisely (Functional Pearl)](https://doi.org/10.1145/3828698) (to appear).
 The corresponding code is tagged [`icfp2026`](https://github.com/jacklc3/imp/tree/icfp2026).
 The current version differs from the paper as follows.
 

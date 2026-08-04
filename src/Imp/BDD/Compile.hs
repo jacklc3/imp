@@ -20,7 +20,7 @@ import Imp.BDD.Builder
 import Imp.BDD.WMC (Weight(..))
 import Imp.DSL (Imp(..))
 
--- | Compiled result: BDD manager, variable weights, Knightan variables and index,
+-- | Compiled result: BDD manager, variable weights, Knightian variables and index,
 --   and the worlds: each return value with its BDD guard.
 type Compiled a = (BDDManager, IntMap Weight, Map String Int, Map a BDD)
 
@@ -28,7 +28,7 @@ type Compiled a = (BDDManager, IntMap Weight, Map String Int, Map a BDD)
 data CompileState = CompileState
   { csWeights :: !(IntMap Weight)
   , csKnights :: !(Map String (BDD, Int))
-  } deriving (Show)
+  } deriving stock (Show)
 
 -- | Read-only environment for compilation.
 newtype CompileEnv = CompileEnv

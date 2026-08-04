@@ -1,6 +1,11 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
 -- | Random walks with imprecise step probability.
-module Imp.Examples.Iteration where
+module Imp.Examples.Iteration
+  ( walk1
+  , walk2
+  , walk3
+  , walk3Asym
+  ) where
 
 import Imp
 

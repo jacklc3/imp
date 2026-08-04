@@ -1,11 +1,20 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
 -- | Interval MDP: robot navigation on a line.
-module Imp.Examples.IMDP where
+module Imp.Examples.IMDP
+  ( Position(..)
+  , step
+  , simpleRobot
+  , simpleRobot3
+  , Move(..)
+  , step3
+  , robotDynamics
+  , complexRobot
+  ) where
 
 import Imp
 
 -- | Robot position.
-data Position = P0 | P1 | P2 deriving (Eq, Ord, Show)
+data Position = P0 | P1 | P2 deriving stock (Eq, Ord, Show)
 
 -- | Move right on True with 'P2' absorbing.
 step :: Position -> Bool -> Position
@@ -39,7 +48,7 @@ simpleRobot3 = Imp.do
 
 -- | Three-way movement outcome.
 data Move = Backwards | Stationary | Forwards
-  deriving (Eq, Ord, Show)
+  deriving stock (Eq, Ord, Show)
 
 -- | Step function with three-way movement: the robot can now  move backwards.
 step3 :: Position -> Move -> Position

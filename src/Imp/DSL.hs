@@ -21,7 +21,7 @@ import Data.Proxy (Proxy(..))
 import GHC.TypeLits (KnownSymbol, Symbol)
 import Imp.DSL.Grade (Merge, Union, TagAll)
 
--- | A probabilistic program greaded by @g@,
+-- | A probabilistic program graded by @g@,
 -- a type-level list of Symbols tracking which Knightian names this program uses.
 data Imp (g :: [Symbol]) a where
   ImpReturn  :: a -> Imp '[] a

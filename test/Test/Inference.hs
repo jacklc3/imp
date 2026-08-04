@@ -10,7 +10,8 @@ import Test.Tasty.HUnit
 import Test.Util (assertApprox, assertBounds, assertContains, assertDist, assertMap,
                   assertNoFeasible)
 import qualified Imp.DSL as Imp
-import Imp.DSL (Imp, flip, knight, observe)
+import Imp.DSL (Imp, flip, ifThenElse, knight, observe)
+import Imp.DSL.Combinators (GenNames, knightN)
 import Imp.Inference
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
@@ -46,6 +47,24 @@ observedOr = Imp.do
   h <- flip 0.5
   observe (k || h)
   Imp.return h
+
+-- | A flip selects which Knightian choice gates the evidence, leaving an
+--   infeasible corner whose coefficients cancel only to within rounding.
+observedSplit :: Imp '["a", "b"] Bool
+observedSplit = Imp.do
+  x <- flip 0.01
+  c <- ifThenElse x (knight @"a") (knight @"b")
+  ifThenElse c (Imp.do { observe False; Imp.return True }) (flip 0.02)
+
+-- | Evidence satisfiable only via a rare fault. The denominator's coefficients
+--   sum to @2^k@ while its value at that corner is the fault probability, so a
+--   feasibility threshold scaled too loosely discards a genuinely feasible corner.
+rareFault :: Imp (GenNames 4 "s") Bool
+rareFault = Imp.do
+  ss <- knightN @4 @"s"
+  f  <- flip 1e-11
+  observe (not (or ss) || f)
+  Imp.return (or ss)
 
 -- | Empty credal set.
 infeasible :: Imp '[] Bool
@@ -209,6 +228,10 @@ tests = testGroup "Inference"
         agree "observedKnight" observedKnight (\b -> if b then 1.0 else 0.0)
     , testCase "observedOr (non-constant denominator)" $
         agree "observedOr" observedOr (\b -> if b then 3.0 else -1.0)
+    , testCase "observedSplit (an infeasible corner that only nearly cancels)" $
+        agree "observedSplit" observedSplit (\b -> if b then 1.0 else 0.0)
+    , testCase "rareFault (a feasible corner with tiny evidence)" $
+        agree "rareFault" rareFault (\b -> if b then 1.0 else 0.0)
     ]
 
   , testGroup "Gradient optimization"

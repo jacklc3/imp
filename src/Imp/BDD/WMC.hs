@@ -17,7 +17,7 @@ import Imp.Semiring
 
 -- | A BDD variable weight.
 data Weight = Prob !Double | Knight !Int
-  deriving (Show, Eq)
+  deriving stock (Show, Eq)
 
 -- | Weighted model count of a single BDD.
 wmc :: Semiring s => (Weight -> (s, s)) -> BDDManager -> IntMap Weight -> BDD -> s

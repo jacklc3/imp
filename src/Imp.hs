@@ -1,7 +1,7 @@
 -- | Single-import entry point for Imp.
 --
 --   @
---   {-\# LANGUAGE DataKinds, QualifiedDo, RebindableSyntax \#-}
+--   {-\# LANGUAGE DataKinds, QualifiedDo, RebindableSyntax, TypeApplications \#-}
 --   import Imp
 --   @
 --
@@ -12,13 +12,13 @@
 --
 --   Driver code that only runs inference should import "Imp.Inference" directly.
 module Imp
-  ( module Prelude
-  , module Imp.DSL
+  ( module Imp.DSL
   , module Imp.DSL.Combinators
   , module Imp.Inference
+  , module Imp.Prelude
   ) where
 
-import Prelude hiding (return, (>>=), (>>), flip, fmap, (<$>))
+import Imp.Prelude
 import Imp.DSL
   ( Imp
   , flip
@@ -35,7 +35,9 @@ import Imp.DSL
   , (<$>)
   )
 import Imp.DSL.Combinators
-  ( MapName(..)
+  ( GenNames
+  , ConcatMapTag
+  , MapName(..)
   , intervalMap
   , knightMap
   , intervalN

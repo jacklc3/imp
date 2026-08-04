@@ -38,7 +38,7 @@ instance Semiring ProbS where
 
 -- | Dual number semiring for forward-mode AD through WMC.
 data DualS = DualS !Double !(V.Vector Double)
-  deriving (Show, Eq)
+  deriving stock (Show, Eq)
 
 instance Semiring DualS where
   zero = DualS 0 V.empty
@@ -58,7 +58,7 @@ vscale s v = V.map (* s) v
 
 -- | Interval semiring for one-pass, sound WMC.
 data IntervalS = IntervalS !Double !Double
-  deriving (Show, Eq)
+  deriving stock (Show, Eq)
 
 instance Semiring IntervalS where
   zero = IntervalS 0 0
@@ -68,7 +68,7 @@ instance Semiring IntervalS where
 
 -- | Polynomial semiring for symbolic WMC.
 newtype PolyS = PolyS { unPoly :: Map.Map Integer Double }
-  deriving (Show, Eq)
+  deriving stock (Show, Eq)
 
 instance Semiring PolyS where
   zero = PolyS Map.empty

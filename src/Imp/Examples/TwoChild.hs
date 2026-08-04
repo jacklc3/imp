@@ -1,6 +1,8 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
 -- | The two-child problem.
-module Imp.Examples.TwoChild where
+module Imp.Examples.TwoChild
+  ( twoChild
+  ) where
 
 import Imp
 

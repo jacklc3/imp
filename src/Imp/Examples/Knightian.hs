@@ -1,12 +1,16 @@
 {-# LANGUAGE QualifiedDo, RebindableSyntax #-}
 -- | Knightian names controlling correlation between choices.
-module Imp.Examples.Knightian where
+module Imp.Examples.Knightian
+  ( Three(..)
+  , dependent
+  , independent
+  ) where
 
 import Imp
 
 -- | Three-valued outcome.
 data Three = Red | Green | Blue
-  deriving (Eq, Ord, Show)
+  deriving stock (Eq, Ord, Show)
 
 -- | Dependent Knightian choices.  Both branches share the same
 --   Knightian variable, so the outcomes are correlated.

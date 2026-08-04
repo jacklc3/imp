@@ -1,6 +1,8 @@
 -- | Approximate credal inference via one-pass interval WMC.  Bounds are
 --   sound outer approximations: they always contain the exact bounds, but
 --   widen when Knightian choices interact.
+--
+--   Throws an error if the evidence is unsatisfiable, i.e. the credal set is empty.
 module Imp.Inference.Approx
   ( marginalApprox
   , intervalProbabilityApprox
