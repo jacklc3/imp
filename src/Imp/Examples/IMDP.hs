@@ -32,7 +32,7 @@ simpleRobot = Imp.do
   move2 <- interval @"move2" 0.6 0.9
   Imp.return (step pos1 move2)
 
--- | 3-step IMDP from position 0. More uncertainty, larger credal set.
+-- | 3-step IMDP from position 0.
 simpleRobot3 :: Imp '["move1", "move2", "move3"] Position
 simpleRobot3 = Imp.do
   move1 <- interval @"move1" 0.6 0.9

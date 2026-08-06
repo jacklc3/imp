@@ -164,8 +164,8 @@ imdpSection =
     , "  <p class=\"legend\">Lower/upper probability of reaching the goal (position 2).</p>"
     , "  <table class=\"api\">"
     , "    <tr><th>Steps</th><th>P(reach goal)</th><th>Knightian choices</th></tr>"
-    , reachRow 2 IMDP.simpleRobot "t\x2081, t\x2082"
-    , reachRow 3 IMDP.simpleRobot3 "t\x2081, t\x2082, t\x2083"
+    , reachRow 2 IMDP.simpleRobot "move1, move2"
+    , reachRow 3 IMDP.simpleRobot3 "move1, move2, move3"
     , "  </table>"
     , "  <p class=\"legend\">Symmetric intervals cause vertex collapse:"
     , "    with identical step intervals, (hi,lo) and (lo,hi) give the same distribution.</p>"
@@ -277,10 +277,10 @@ srcEllsberg = unlines
 
 srcRobot :: String
 srcRobot = unlines
-  [ "simpleRobot :: Imp '[\"t1\", \"t2\"] Position"
+  [ "simpleRobot :: Imp '[\"move1\", \"move2\"] Position"
   , "simpleRobot = Imp.do"
-  , "  move1 <- interval @\"t1\" 0.6 0.9"
+  , "  move1 <- interval @\"move1\" 0.6 0.9"
   , "  let pos1 = step P0 move1"
-  , "  move2 <- interval @\"t2\" 0.6 0.9"
+  , "  move2 <- interval @\"move2\" 0.6 0.9"
   , "  Imp.return (step pos1 move2)"
   ]

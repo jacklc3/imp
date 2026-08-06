@@ -10,7 +10,7 @@ module Imp.BDD
 newtype VarLabel = VarLabel { unVarLabel :: Int }
   deriving newtype (Eq, Ord, Show)
 
--- | A BDD node ID (index into the unique table).
+-- | A BDD node ID (index into the node table).
 newtype NodeId = NodeId { unNodeId :: Int }
   deriving newtype (Eq, Ord, Show)
 

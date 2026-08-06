@@ -42,7 +42,7 @@ dualWeights params w = case w of
                  , DualS p       (V.generate k (\j -> if j == i then  1 else 0)) )
 
 -- | Gradient ascent over the Knightian variables to maximize expected score over
---   the credal set.
+--   the credal set. Ascent starts deterministically at weight @0.5@.
 --
 --   Returns @(weights, expectation)@ where @weights@ maps each Knightian
 --   variable name to its optimized weight.

@@ -19,12 +19,11 @@ module Imp.DSL.Combinators
   ) where
 
 import GHC.TypeLits
-  ( Natural, Symbol, AppendSymbol, ConsSymbol, NatToChar
+  ( Natural, Symbol, AppendSymbol, ConsSymbol, NatToChar, KnownSymbol
   , Div, Mod, type (+), type (-) )
 
 import Prelude hiding (return, (>>=), (>>), flip, fmap)
 import Data.Proxy (Proxy(..))
-import GHC.TypeLits (KnownSymbol)
 import Imp.DSL.Grade (Merge, TagAll)
 import Imp.DSL (Imp(..), knight, interval)
 

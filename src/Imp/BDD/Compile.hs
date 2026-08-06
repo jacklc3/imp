@@ -28,7 +28,7 @@ type Compiled a = (BDDManager, IntMap Weight, Map String Int, Map a BDD)
 data CompileState = CompileState
   { csWeights :: !(IntMap Weight)
   , csKnights :: !(Map String (BDD, Int))
-  } deriving stock (Show)
+  }
 
 -- | Read-only environment for compilation.
 newtype CompileEnv = CompileEnv

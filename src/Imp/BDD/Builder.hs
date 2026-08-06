@@ -1,6 +1,7 @@
 -- | Hash-consed BDD manager and the core BDD operations.
 module Imp.BDD.Builder
-  ( BDDManager (nodeTable)
+  ( BDDManager
+  , nodeTable
   , BDDM
     -- Manager operations.
   , emptyManager
@@ -23,18 +24,20 @@ import qualified Data.Map.Strict as Map
 
 import Imp.BDD
 
--- | Hash-consed node store with an ITE memo cache.
+-- | Hash-consed node store with memo caches.
 data BDDManager = BDDManager
-  { nextNodeId  :: !Int
-  , nodeTable   :: !(IntMap BDDNode)
-  , uniqueTable :: !(Map BDDNode NodeId)
-  , iteCache    :: !(Map (BDD, BDD, BDD) BDD)
-  , nextVarId   :: !Int
+  { nextNodeId    :: !Int
+    -- | The hash-consed node store, keyed by t'NodeId'.
+  , nodeTable     :: !(IntMap BDDNode)
+  , uniqueTable   :: !(Map BDDNode NodeId)
+  , iteCache      :: !(Map (BDD, BDD, BDD) BDD)
+  , restrictCache :: !(Map (BDD, VarLabel, Bool) BDD)
+  , nextVarId     :: !Int
   } deriving stock (Show)
 
 -- | A manager with no nodes or variables.
 emptyManager :: BDDManager
-emptyManager = BDDManager 0 IntMap.empty Map.empty Map.empty 0
+emptyManager = BDDManager 0 IntMap.empty Map.empty Map.empty Map.empty 0
 
 -- | BDD-manager state monad.
 type BDDM = State BDDManager
@@ -105,11 +108,23 @@ bddIteExpand f g h = do
   hi <- bddIte (cofactor True  f nf) (cofactor True  g ng) (cofactor True  h nh)
   mkNode (BDDNode topV lo hi)
 
--- | Restrict a BDD by fixing a variable to True or False.
+-- | Restrict a BDD by fixing a variable to True or False, with memoisation.
 bddRestrict :: BDD -> VarLabel -> Bool -> BDDM BDD
 bddRestrict BDDTrue  _ _ = return BDDTrue
 bddRestrict BDDFalse _ _ = return BDDFalse
 bddRestrict bdd var val = do
+  cached <- gets (Map.lookup (bdd, var, val) . restrictCache)
+  case cached of
+    Just result -> return result
+    Nothing -> do
+      result <- bddRestrictExpand bdd var val
+      modify' $ \s ->
+        s { restrictCache = Map.insert (bdd, var, val) result (restrictCache s) }
+      return result
+
+-- | Restrict one level and recurse.
+bddRestrictExpand :: BDD -> VarLabel -> Bool -> BDDM BDD
+bddRestrictExpand bdd var val = do
   mnode <- lookupNode bdd
   case mnode of
     Nothing -> return bdd

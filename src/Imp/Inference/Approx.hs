@@ -47,8 +47,11 @@ condition :: IntervalS -> IntervalS -> IntervalS -> (Double, Double)
 condition total@(IntervalS _ tHi) count remainder =
   let IntervalS lo hi   = intervalDiv count total
       IntervalS rLo rHi = intervalDiv remainder total
+      lo' = max lo (1 - rHi)
+      hi' = min hi (1 - rLo)
   in if tHi <= 0 then error "No feasible probabilities"
-                 else (max lo (1 - rHi), min hi (1 - rLo))
+                 -- clamp to min in case of rounding errors
+                 else (min lo' hi', hi')
 
 -- | Approximate per-value marginal bounds via interval WMC.
 marginalApprox :: Ord a => Imp g a -> Map a (Double, Double)

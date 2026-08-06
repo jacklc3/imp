@@ -11,7 +11,7 @@ module Imp.Inference.Enumerate
   ) where
 
 import Control.Monad (foldM)
-import Control.Monad.State.Strict (StateT, evalStateT, gets, lift, modify', runState)
+import Control.Monad.State.Strict (runState)
 import Data.Bool (bool)
 import Data.Functor.Compose (Compose(..))
 import Data.Maybe (mapMaybe)
@@ -19,27 +19,12 @@ import qualified Data.IntMap.Strict as IntMap
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 
-import Imp.BDD (BDD, VarLabel(..))
-import Imp.BDD.Builder (BDDM, bddRestrict)
+import Imp.BDD (VarLabel(..))
+import Imp.BDD.Builder (bddRestrict)
 import Imp.BDD.Compile (compile)
 import Imp.BDD.WMC (Weight(..), wmcBatch)
 import Imp.DSL (Imp)
 import Imp.Semiring (ProbS(..))
-
--- | Cache for partial-valuation conditioning: maps @(bdd, var, val)@ to
---   the restricted BDD.
-type RestrictCache = Map.Map (BDD, VarLabel, Bool) BDD
-
--- | Memoised 'bddRestrict'.
-cachedRestrict :: BDD -> (VarLabel, Bool) -> StateT RestrictCache BDDM BDD
-cachedRestrict g (vl, b) = do
-  cached <- gets (Map.lookup (g, vl, b))
-  case cached of
-    Just r -> return r
-    Nothing -> do
-      r <- lift (bddRestrict g vl b)
-      modify' (Map.insert (g, vl, b) r)
-      return r
 
 -- | Flips get Bernoulli branch pair. Knights have been conditioned away.
 probWeights :: Weight -> (ProbS, ProbS)
@@ -55,7 +40,7 @@ bounds (x:xs) = foldl' step (x, x) xs
 
 -- | Precise marginal distribution. Only for programs with no Knightian choices.
 --   Outcomes with probability zero are omitted, unlike 'marginal', which reports
---   every reachable return value.
+--   every return value.
 preciseMarginal :: Ord a => Imp '[] a -> Map a Double
 preciseMarginal prog =
   let (mgr, weights, _, worlds) = compile prog
@@ -73,9 +58,9 @@ credalVertices prog =
   let (mgr, weights, _, worlds) = compile prog
       valuations = sequence [ [(VarLabel k, False), (VarLabel k, True)]
                             | (k, Knight _) <- IntMap.toList weights ]
-      condition val = traverse (\bdd -> foldM cachedRestrict bdd val) worlds
-      (valEvents, mgr') =
-        runState (evalStateT (mapM condition valuations) Map.empty) mgr
+      condition val =
+        traverse (\bdd -> foldM (\g (vl, b) -> bddRestrict g vl b) bdd val) worlds
+      (valEvents, mgr') = runState (mapM condition valuations) mgr
       counts = unProb <$> wmcBatch probWeights mgr' weights (Compose valEvents)
       normalize row =
         let !total = sum row

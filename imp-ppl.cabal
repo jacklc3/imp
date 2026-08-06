@@ -11,6 +11,7 @@ description:
 license:       MIT
 license-file:  LICENSE
 author:        Jack Liell-Cock
+copyright:     (c) 2026 Jack Liell-Cock
 maintainer:    jackliellcock@gmail.com
 category:      Statistics
 homepage:      https://github.com/jacklc3/imp
@@ -22,9 +23,10 @@ extra-doc-files:
   README.md
   CHANGELOG.md
 
-source-repository head
+source-repository this
   type:     git
   location: https://github.com/jacklc3/imp.git
+  tag:      v0.1.0.0
 
 -- Development-only visualisation and benchmark executables.
 flag dev
@@ -100,7 +102,9 @@ common bench-common
   default-extensions:
     DataKinds
     TypeFamilies
-  ghc-options: -Wall -O2
+  ghc-options: -Wall
+  if flag(dev)
+    ghc-options: -O2
 
 executable bench-robot
   import: bench-common

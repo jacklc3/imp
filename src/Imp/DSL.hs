@@ -9,6 +9,9 @@ module Imp.DSL
   , tag
   , IfThenElse(..)
   , IfR
+  , Merge
+  , Union
+  , TagAll
   , Imp.DSL.return
   , (Imp.DSL.>>=)
   , (Imp.DSL.>>)
@@ -55,9 +58,10 @@ infixl 4 <$>
 (<$>) :: Ord a => (a -> b) -> Imp g a -> Imp g b
 (<$>) = fmap
 
--- | Probabilistic coin flip with probability p of True.
+-- | Probabilistic coin flip with probability @p@ of True; @p@ must lie in @[0,1]@.
 flip :: Double -> Imp '[] Bool
-flip = ImpFlip
+flip p | p >= 0 && p <= 1 = ImpFlip p
+       | otherwise        = error ("flip: probability " ++ show p ++ " outside [0,1]")
 
 -- | Knightian (adversarial) binary choice, named at the type level.
 --   Usage: @knight \@\"x\"@
@@ -65,10 +69,10 @@ knight :: forall n. KnownSymbol n => Imp '[n] Bool
 knight = ImpKnight (Proxy @n)
 
 -- | Interval-valued probability: @interval \@\"n\" lo hi@ returns a @Bool@
---   with @P(True) ∈ [lo, hi]@.
+--   with @P(True) ∈ [lo, hi]@.  The bounds may be given in either order.
 interval :: forall n. KnownSymbol n => Double -> Double -> Imp '[n] Bool
 interval lo hi = ImpBind (ImpKnight (Proxy @n)) $ \x ->
-  ImpFlip (if x then hi else lo)
+  flip (if x then hi else lo)
 
 -- | Condition on a Boolean predicate being True.
 observe :: Bool -> Imp '[] ()

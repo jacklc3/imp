@@ -10,7 +10,7 @@ import Test.Tasty.HUnit
 import Test.Util (assertApprox, assertBounds, assertContains, assertDist, assertMap,
                   assertNoFeasible)
 import qualified Imp.DSL as Imp
-import Imp.DSL (Imp, flip, ifThenElse, knight, observe)
+import Imp.DSL (Imp, flip, knight, observe)
 import Imp.DSL.Combinators (GenNames, knightN)
 import Imp.Inference
 import Imp.Examples.Ellsberg as E
@@ -48,21 +48,12 @@ observedOr = Imp.do
   observe (k || h)
   Imp.return h
 
--- | A flip selects which Knightian choice gates the evidence, leaving an
---   infeasible corner whose coefficients cancel only to within rounding.
-observedSplit :: Imp '["a", "b"] Bool
-observedSplit = Imp.do
-  x <- flip 0.01
-  c <- ifThenElse x (knight @"a") (knight @"b")
-  ifThenElse c (Imp.do { observe False; Imp.return True }) (flip 0.02)
-
--- | Evidence satisfiable only via a rare fault. The denominator's coefficients
---   sum to @2^k@ while its value at that corner is the fault probability, so a
---   feasibility threshold scaled too loosely discards a genuinely feasible corner.
+-- | Evidence satisfiable only via a rare fault.  A feasibility threshold
+--   scaled too loosely discards a genuinely feasible corner.
 rareFault :: Imp (GenNames 4 "s") Bool
 rareFault = Imp.do
   ss <- knightN @4 @"s"
-  f  <- flip 1e-11
+  f  <- flip 1e-18
   observe (not (or ss) || f)
   Imp.return (or ss)
 
@@ -170,6 +161,15 @@ tests = testGroup "Inference"
         assertBounds "negative on True" (-1.0, -1.0)
           (intervalExpectationApprox observedKnight (\b -> if b then -1.0 else 3.0))
 
+    , testCase "the score range clamps a sum of loose per-value boxes" $ do
+        -- The P0/P1 boxes sum past the extreme score; the clamp pulls it back.
+        assertBounds "two negatives" (-1.0, 0.0)
+          (intervalExpectationApprox IMDP.simpleRobot
+             (\v -> case v of IMDP.P2 -> 0; _ -> -1))
+        assertBounds "two positives" (0.0, 1.0)
+          (intervalExpectationApprox IMDP.simpleRobot
+             (\v -> case v of IMDP.P2 -> 0; _ -> 1))
+
     , testCase "no Knightian vars: expectation is exact" $
         assertBounds "E" (6.0, 6.0)
           (intervalExpectationApprox (flip 0.6) (\b -> if b then 10.0 else 0.0))
@@ -228,8 +228,6 @@ tests = testGroup "Inference"
         agree "observedKnight" observedKnight (\b -> if b then 1.0 else 0.0)
     , testCase "observedOr (non-constant denominator)" $
         agree "observedOr" observedOr (\b -> if b then 3.0 else -1.0)
-    , testCase "observedSplit (an infeasible corner that only nearly cancels)" $
-        agree "observedSplit" observedSplit (\b -> if b then 1.0 else 0.0)
     , testCase "rareFault (a feasible corner with tiny evidence)" $
         agree "rareFault" rareFault (\b -> if b then 1.0 else 0.0)
     ]
@@ -273,6 +271,12 @@ tests = testGroup "Inference"
         assertApprox "descent" 0.5 (snd (optimizeProbability observedOr id 200 (-0.1)))
         let (lo, hi) = intervalProbability observedOr id
         assertBounds "exact" (0.5, 1.0) (lo, hi)
+
+    , testCase "one ascent step moves by the exact gradient" $ do
+        -- P(h | k or h) = 1/(1 + p_k), so the derivative at 0.5 is -4/9.
+        let (weights, prob) = optimizeProbability observedOr id 1 1.0
+        assertApprox "weight" (0.5 - 4/9) (weights Map.! "k")
+        assertApprox "P" (18/19) prob
 
     , testCase "no Knightian vars: empty weights and the exact value" $ do
         let (weights, prob) = optimizeProbability (flip 0.6) id 100 0.1

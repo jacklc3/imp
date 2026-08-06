@@ -79,7 +79,7 @@ tests = testGroup "Examples"
     ]
 
   , testGroup "TwoChild"
-    [ testCase "P(at least one boy) in [0, 1/2]" $
+    [ testCase "P(both boys | at least one boy)" $
         assertMap "twoChild" [(False, (0.5, 1.0)), (True, (0.0, 0.5))]
           (marginal TC.twoChild)
 

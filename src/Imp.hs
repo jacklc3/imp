@@ -28,6 +28,9 @@ import Imp.DSL
   , tag
   , IfThenElse(..)
   , IfR
+  , Merge
+  , Union
+  , TagAll
   , return
   , (>>=)
   , (>>)

@@ -66,7 +66,7 @@ preciseMarginal fairCoin
 
 ## Building and running
 
-Requires GHC 9.10+ and Cabal.
+Requires GHC 9.10+ and Cabal. Add `imp-ppl` to build-depends, then `import Imp`.
 
 ```bash
 # Build the library
@@ -75,14 +75,14 @@ cabal build
 # Run the test suite
 cabal test
 
-# Dev tooling below (requires the git checkout, which enables the `dev` flag)
+# Dev tooling below (requires the `dev` flag)
 
 # Benchmarks (each emits CSV to stdout: N,method,time_s):
-cabal run bench-ellsberg  # n-way Ellsberg, N = 2..15
-cabal run bench-robot     # n-step robot IMDP, N = 1..8
+cabal run -f dev bench-ellsberg  # n-way Ellsberg, N = 2..15
+cabal run -f dev bench-robot     # n-step robot IMDP, N = 1..8
 
 # Visualization tool (generates index.html with credal set plots and BDD diagrams)
-cabal run viz
+cabal run -f dev viz
 open index.html
 ```
 
@@ -105,6 +105,14 @@ open index.html
 | `Imp.Inference.Approx` | Sound outer bounds via interval WMC |
 | `Imp.Inference.Optimize` | Gradient ascent via dual number WMC |
 | `Imp.Inference.Symbolic` | Exact inference via polynomial WMC and corner search |
+| `Imp.Examples.Basic` | Simple coin-flip programs with no Knightian uncertainty |
+| `Imp.Examples.Ellsberg` | The Ellsberg paradox: 30 Red balls, 60 Black or Yellow in unknown proportion |
+| `Imp.Examples.IMDP` | Interval MDP: robot navigation on a line |
+| `Imp.Examples.Iteration` | Random walks with imprecise step probability |
+| `Imp.Examples.Knightian` | Knightian names controlling correlation between choices |
+| `Imp.Examples.MontyHall` | Monty Hall problem with imprecise host behavior |
+| `Imp.Examples.Polytope` | Polytope credal sets from composed intervals |
+| `Imp.Examples.TwoChild` | The imprecise two-child problem |
 
 ## GHC extensions
 
@@ -199,6 +207,6 @@ The current version differs from the paper as follows.
 | `preciseMarginal`, `credalVertices` | Return maps instead of association lists |
 | `marginal`, `marginalApprox`, `marginalSymbolic` | Return maps of lower/upper pairs instead of lists of triples |
 | `optimizeExpectation`, `optimizeProbability` | Renamed from `credalOptimize*`, take the program as the first argument, and return maps of Knightian weights rather than association lists |
-| `(>>=)`, `(>>)` | Carry an `Ord` constraint, permitting intermediate grouping of worlds in `compile`, which prevents BDD variable blow-up |
+| `(>>=)`, `(>>)` | Carry an `Ord` constraint, permitting intermediate grouping of worlds in `compile`, which reduces the branching factor |
 | `Imp.Inference.Symbolic` | Implemented the polynomial semiring and corner search that the paper left for future work |
 | Empty credal set | Now uniformly throws an error when inferring bounds |

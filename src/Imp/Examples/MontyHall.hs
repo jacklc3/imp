@@ -9,7 +9,7 @@ import Imp
 
 -- | The three doors.
 data Door = Door1 | Door2 | Door3
-  deriving stock (Eq, Show)
+  deriving stock (Eq, Ord, Show)
 
 -- | The Monty Hall encoding.
 montyHall :: Imp '["host_bias"] Bool

@@ -96,6 +96,9 @@ tests = testGroup "DSL"
     , testCase "nested tags join with dots, outermost first" $
         knightNames nested @?= ["a.b.k"]
 
+    , testCase "the empty tag leaves the name alone" $
+        knightNames (tag @"t" (tag @"" (knight @"k")) :: Imp '["t.k"] Bool) @?= ["t.k"]
+
     , testCase "tag preserves the interval bounds it wraps" $ do
         knightNames taggedInterval @?= ["m.i"]
         assertMap "tagged interval" [(False, (0.25, 0.75)), (True, (0.25, 0.75))]

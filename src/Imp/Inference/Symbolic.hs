@@ -3,9 +3,6 @@
 --   Bounds are extracted by optimizing the objective over the parameter box corners.
 --
 --   Throws an error if the evidence is unsatisfiable, i.e. the credal set is empty.
---
---   Corner feasibility is decided numerically, so a probability below @1e-15@
---   of the polynomial's coefficient scale is treated as infeasible and dropped.
 module Imp.Inference.Symbolic
   ( marginalSymbolic
   , intervalProbabilitySymbolic
@@ -30,8 +27,9 @@ polyConst p = PolyS (if p == 0 then Map.empty else Map.singleton 0 p)
 polyWeights :: Weight -> (PolyS, PolyS)
 polyWeights w = case w of
   Prob p   -> (polyConst (1 - p), polyConst p)
-  Knight i -> ( PolyS (Map.fromList [(0, 1), (bit i, -1)])
-              , PolyS (Map.singleton (bit i) 1) )
+  -- Two indicators per Knightian variable, one for @0@ and one for @1@.
+  Knight i -> ( PolyS (Map.singleton (bit (2 * i))     1)
+              , PolyS (Map.singleton (bit (2 * i + 1)) 1) )
 
 -- | Each value's count polynomial together with the total-mass polynomial.
 compilePolys :: Ord a => Imp g a -> (Map a PolyS, PolyS)
@@ -62,25 +60,29 @@ intervalExpectationSymbolic prog score =
 optimizeRatio :: PolyS -> PolyS -> (Double, Double)
 optimizeRatio den num =
   let mask = foldl' (.|.) 0 (Map.keys (unPoly num) ++ Map.keys (unPoly den))
-      free = [ i | i <- takeWhile (\i -> bit i <= mask) [0 ..], testBit mask i ]
-      eps  = 1e-15 * sum (map abs (Map.elems (unPoly den)))
-  in case cornerRatios eps free den num of
+      free = [ i | i <- takeWhile (\i -> bit (2 * i) <= mask) [0 ..]
+                 , testBit mask (2 * i) || testBit mask (2 * i + 1) ]
+  in case cornerRatios free den num of
        []     -> error "No feasible probabilities"
        ratios -> (minimum ratios, maximum ratios)
 
--- | Ratio at every feasible corner reachable by fixing the free parameters to @0@ and @1@.
-cornerRatios :: Double -> [Int] -> PolyS -> PolyS -> [Double]
-cornerRatios eps [] den num =
-  let constDen = constTerm den in [ constTerm num / constDen | constDen > eps ]
-cornerRatios eps (i : rest) den num =
-     cornerRatios eps rest (substPoly i False den) (substPoly i False num)
-  ++ cornerRatios eps rest (substPoly i True  den) (substPoly i True  num)
+-- | Ratio at every feasible corner reachable by fixing the Knightian variables to @0@ and @1@.
+cornerRatios :: [Int] -> PolyS -> PolyS -> [Double]
+cornerRatios [] den num =
+  let constDen = constTerm den in [ constTerm num / constDen | constDen > 0 ]
+cornerRatios (i : rest) den num =
+     cornerRatios rest (fixKnight i False den) (fixKnight i False num)
+  ++ cornerRatios rest (fixKnight i True  den) (fixKnight i True  num)
+
+-- | Fix Knightian parameter @i@ to @0@ or @1@.
+fixKnight :: Int -> Bool -> PolyS -> PolyS
+fixKnight i b (PolyS m) =
+  PolyS $ Map.filter (/= 0) $ Map.fromListWith (+)
+    [ (clearBit mask thisBit, c) | (mask, c) <- Map.toList m, not (testBit mask thatBit) ]
+  where
+    thisBit = if b then 2 * i + 1 else 2 * i
+    thatBit = if b then 2 * i     else 2 * i + 1
 
 -- | The constant term (value once every parameter is fixed).
 constTerm :: PolyS -> Double
 constTerm (PolyS m) = Map.findWithDefault 0 0 m
-
--- | Fix parameter @i@ to 0 or 1 in the polynomial.
-substPoly :: Int -> Bool -> PolyS -> PolyS
-substPoly i False (PolyS m) = PolyS (Map.filterWithKey (\mask _ -> not (testBit mask i)) m)
-substPoly i True  (PolyS m) = PolyS (Map.filter (/= 0) (Map.mapKeysWith (+) (`clearBit` i) m))

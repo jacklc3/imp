@@ -1,6 +1,6 @@
 # Revision history for imp-ppl
 
-## 0.1.0.0 — 2026-08-03
+## 0.1.0.0 — 2026-08-06
 
 * First release: the graded monad DSL, BDD compilation, and four credal
   inference backends (enumeration, interval, gradient, symbolic).
