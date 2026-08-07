@@ -12,8 +12,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 9.8.4 is what Hackage's build bot runs; the rest bracket the
-        # supported base range (>= 4.18).
         ghc: ['9.6.7', '9.8.4', '9.10.1', '9.12.1', '9.14.1']
 
     name: GHC ${{ matrix.ghc }}
@@ -35,7 +33,7 @@ jobs:
       - name: Update package index
         run: cabal update
 
-      # cabal.project sets +dev, so this covers viz and the benchmarks too.
+      # cabal.project sets +dev, so this covers viz and the benchmarks.
       - name: Build
         run: cabal build all
 
@@ -45,7 +43,7 @@ jobs:
       - name: Haddock
         run: cabal haddock all
 
-  # What Hackage actually receives: the tarball, built with dev off.
+  # Hackage receives the tarball, built with dev off.
   release:
     runs-on: ubuntu-latest
     name: sdist (GHC 9.10.1)
@@ -73,9 +71,6 @@ jobs:
       - name: Build sdist
         run: cabal sdist
 
-      # The extracted tarball has no cabal.project, so dev defaults off --
-      # this is exactly the build a Hackage user gets. -Werror is pinned to
-      # this one GHC so a future compiler's new warnings cannot break CI.
       - name: Build and test from sdist
         run: |
           mkdir -p /tmp/sdist
