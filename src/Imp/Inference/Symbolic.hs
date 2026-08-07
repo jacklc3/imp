@@ -42,7 +42,7 @@ compilePolys prog =
 marginalSymbolic :: Ord a => Imp g a -> Map a (Double, Double)
 marginalSymbolic prog =
   let (counts, total) = compilePolys prog
-  in optimizeRatio total <$> counts
+  in Map.map (optimizeRatio total) counts
 
 -- | Exact lower and upper probability of an event, computed symbolically.
 intervalProbabilitySymbolic :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)
