@@ -11,6 +11,7 @@ module Viz
   ) where
 
 import Data.List (sort)
+import qualified Data.List as L
 import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
@@ -355,7 +356,7 @@ vName varNames vl = case Map.lookup vl varNames of
 
 -- | All internal node ids reachable from the given roots, each visited once.
 collectNids :: BDDManager -> [BDD] -> [NodeId]
-collectNids mgr = Set.toList . foldl' go Set.empty
+collectNids mgr = Set.toList . L.foldl' go Set.empty
   where
     go seen BDDTrue       = seen
     go seen BDDFalse      = seen

@@ -14,6 +14,7 @@ import Control.Monad (foldM)
 import Control.Monad.State.Strict (runState)
 import Data.Bool (bool)
 import Data.Functor.Compose (Compose(..))
+import qualified Data.List as L
 import Data.Maybe (mapMaybe)
 import qualified Data.IntMap.Strict as IntMap
 import Data.Map.Strict (Map)
@@ -35,7 +36,7 @@ probWeights w = case w of
 -- | Compute the min and max of a non-empty list in a single strict pass.
 bounds :: Ord a => [a] -> (a, a)
 bounds []     = error "No feasible probabilities"
-bounds (x:xs) = foldl' step (x, x) xs
+bounds (x:xs) = L.foldl' step (x, x) xs
   where step (!mn, !mx) y = (min mn y, max mx y)
 
 -- | Precise marginal distribution. Only for programs with no Knightian choices.

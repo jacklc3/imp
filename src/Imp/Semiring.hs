@@ -9,6 +9,7 @@ module Imp.Semiring
   ) where
 
 import Data.Bits ((.|.))
+import qualified Data.List as L
 import qualified Data.Map.Strict as Map
 import qualified Data.Vector as V
 
@@ -24,7 +25,7 @@ infixl 7 .*.
 
 -- | Sum a list in the semiring.
 sumS :: Semiring s => [s] -> s
-sumS = foldl' (.+.) zero
+sumS = L.foldl' (.+.) zero
 
 -- | Probability semiring for precise WMC.
 newtype ProbS = ProbS { unProb :: Double }

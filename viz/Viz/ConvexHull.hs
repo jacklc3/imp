@@ -4,6 +4,7 @@ module Viz.ConvexHull
   ) where
 
 import Data.List (sort, nubBy)
+import qualified Data.List as L
 
 -- | Compute the convex hull of a set of 2D points.
 --   Returns the hull vertices in counterclockwise order.
@@ -18,7 +19,7 @@ convexHull2D pts
       in  init lower ++ init upper
   where
     unique = dedup2D pts
-    buildHull = foldl' add []
+    buildHull = L.foldl' add []
     add stack p = p : dropRightTurns stack
       where
         dropRightTurns (b : a : rest)

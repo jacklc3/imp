@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 9.8.4 is what Hackage's build bot runs; the rest bracket the
+        # supported base range (>= 4.18).
+        ghc: ['9.6.7', '9.8.4', '9.10.1', '9.12.1', '9.14.1']
+
+    name: GHC ${{ matrix.ghc }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: setup
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: ${{ matrix.ghc }}
+
+      - name: Cache cabal store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: ${{ runner.os }}-ghc-${{ matrix.ghc }}-${{ hashFiles('imp-ppl.cabal', 'cabal.project') }}
+          restore-keys: ${{ runner.os }}-ghc-${{ matrix.ghc }}-
+
+      - name: Update package index
+        run: cabal update
+
+      # cabal.project sets +dev, so this covers viz and the benchmarks too.
+      - name: Build
+        run: cabal build all
+
+      - name: Test
+        run: cabal test all --test-show-details=direct
+
+      - name: Haddock
+        run: cabal haddock all
+
+  # What Hackage actually receives: the tarball, built with dev off.
+  release:
+    runs-on: ubuntu-latest
+    name: sdist (GHC 9.10.1)
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: setup
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: '9.10.1'
+
+      - name: Cache cabal store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: ${{ runner.os }}-sdist-${{ hashFiles('imp-ppl.cabal') }}
+          restore-keys: ${{ runner.os }}-sdist-
+
+      - name: Update package index
+        run: cabal update
+
+      - name: Check
+        run: cabal check
+
+      - name: Build sdist
+        run: cabal sdist
+
+      # The extracted tarball has no cabal.project, so dev defaults off --
+      # this is exactly the build a Hackage user gets. -Werror is pinned to
+      # this one GHC so a future compiler's new warnings cannot break CI.
+      - name: Build and test from sdist
+        run: |
+          mkdir -p /tmp/sdist
+          tar -xzf dist-newstyle/sdist/imp-ppl-*.tar.gz -C /tmp/sdist
+          cd /tmp/sdist/imp-ppl-*
+          cabal build --ghc-options=-Werror
+          cabal test --test-show-details=direct
+
+      - name: Haddock for Hackage
+        run: cabal haddock --haddock-for-hackage

@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name:          imp-ppl
-version:       0.1.0.0
+version:       0.1.0.1
 synopsis:      Imprecise probabilistic programming via BDDs
 description:
   A DSL for discrete probabilistic programs with Knightian uncertainty,
@@ -17,7 +17,10 @@ category:      Statistics
 homepage:      https://github.com/jacklc3/imp
 bug-reports:   https://github.com/jacklc3/imp/issues
 build-type:    Simple
-tested-with:   GHC == 9.10.1
+tested-with:   GHC == 9.6.7
+             , GHC == 9.8.4
+             , GHC == 9.10.1
+             , GHC == 9.12.1
              , GHC == 9.14.1
 
 extra-doc-files:
@@ -31,7 +34,7 @@ source-repository head
 source-repository this
   type:     git
   location: https://github.com/jacklc3/imp.git
-  tag:      v0.1.0.0
+  tag:      v0.1.0.1
 
 -- Development-only visualisation and benchmark executables.
 flag dev
@@ -66,7 +69,7 @@ library
     Imp.Examples.Polytope
     Imp.Examples.TwoChild
   build-depends:
-    base >= 4.20 && < 5,
+    base >= 4.18 && < 5,
     containers >= 0.6 && < 0.9,
     mtl >= 2.3 && < 2.4,
     vector >= 0.13 && < 0.14
@@ -102,7 +105,7 @@ common bench-common
   build-depends:
     base,
     imp-ppl,
-    time >= 1.12 && < 1.15
+    time >= 1.12 && < 1.16
   default-language: GHC2021
   default-extensions:
     DataKinds

@@ -11,6 +11,7 @@ module Imp.Inference.Symbolic
 
 import Data.Bits (bit, testBit, clearBit, (.|.))
 import Data.Bool (bool)
+import qualified Data.List as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 
@@ -59,7 +60,7 @@ intervalExpectationSymbolic prog score =
 -- | Bounds over the feasible corners of the parameter box.
 optimizeRatio :: PolyS -> PolyS -> (Double, Double)
 optimizeRatio den num =
-  let mask = foldl' (.|.) 0 (Map.keys (unPoly num) ++ Map.keys (unPoly den))
+  let mask = L.foldl' (.|.) 0 (Map.keys (unPoly num) ++ Map.keys (unPoly den))
       free = [ i | i <- takeWhile (\i -> bit (2 * i) <= mask) [0 ..]
                  , testBit mask (2 * i) || testBit mask (2 * i + 1) ]
   in case cornerRatios free den num of
