@@ -1,9 +1,10 @@
--- | Tests the BDD manager and WMC algorithm.
+-- | Tests the diagram manager and WMC algorithm.
 module Test.Diagram (tests) where
 
-import Control.Monad.State.Strict (gets, runState)
+import Control.Monad.State.Strict (State, gets, runState)
 import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IntMap
+import qualified Data.Map.Strict as Map
 import Test.Tasty
 import Test.Tasty.HUnit
 
@@ -20,186 +21,136 @@ probF w = case w of
   Prob p   -> (ProbS (1 - p), ProbS p)
   Knight _ -> error "probF: not used in these tests"
 
--- | Run a manager action from an empty manager.
-runBDD :: BDDM a -> a
-runBDD m = fst (runState m emptyManager)
+-- | Indicator of one terminal.
+is :: Terminal -> Terminal -> ProbS
+is t t' = if t == t' then one else zero
 
-nodeCount :: BDDM Int
+-- | Run a manager action from an empty manager.
+runADD :: State ADDManager a -> a
+runADD m = fst (runState m emptyManager)
+
+-- | A fresh variable choosing between two terminals.
+choice :: Terminal -> Terminal -> ADDM (ADD, VarLabel)
+choice lo hi = do
+  vl <- newVar
+  d  <- mkNode (ADDNode vl (ADDTerm lo) (ADDTerm hi))
+  return (d, vl)
+
+nodeCount :: ADDM Int
 nodeCount = gets (IntMap.size . nodeTable)
 
 tests :: TestTree
-tests = testGroup "BDD"
-  [ testGroup "Variables and negation"
+tests = testGroup "ADD"
+  [ testGroup "Node creation"
     [ testCase "newVar creates distinct variables" $
-        runBDD (do
-          (v1, l1) <- newVar
-          (v2, l2) <- newVar
-          return (v1 /= v2 && l1 /= l2)) @? "variables should be distinct"
+        runADD (do
+          v1 <- newVar
+          v2 <- newVar
+          return (v1 /= v2)) @? "variables should be distinct"
 
-    , testCase "bddNot on terminals" $ do
-        bddNot BDDTrue  @?= BDDFalse
-        bddNot BDDFalse @?= BDDTrue
+    , testCase "equal children collapse to the child" $
+        runADD (do
+          vl <- newVar
+          mkNode (ADDNode vl (ADDTerm Reject) (ADDTerm Reject)))
+          @?= ADDTerm Reject
 
-    , testCase "bddNot is an involution" $
-        runBDD (do
-          (v, _) <- newVar
-          return (bddNot (bddNot v) == v)) @? "not . not = id"
+    , testCase "equal nodes are interned once" $
+        runADD (do
+          vl <- newVar
+          d1 <- mkNode (ADDNode vl (ADDTerm (Outcome 0)) (ADDTerm (Outcome 1)))
+          d2 <- mkNode (ADDNode vl (ADDTerm (Outcome 0)) (ADDTerm (Outcome 1)))
+          n  <- nodeCount
+          return (d1 == d2, n)) @?= (True, 1)
     ]
 
-  , testGroup "ITE terminal cases"
-    [ testCase "bddAnd/bddOr with constants" $
-        runBDD (do
-          (v, _) <- newVar
-          at <- bddAnd v BDDTrue
-          af <- bddAnd v BDDFalse
-          of' <- bddOr v BDDFalse
-          ot <- bddOr v BDDTrue
-          return [at == v, af == BDDFalse, of' == v, ot == BDDTrue])
-          @?= [True, True, True, True]
+  , testGroup "Substitute and collapse"
+    [ testCase "substitute grafts a diagram over a terminal" $ do
+        let ((top, inner, grafted), mgr) = runState (do
+              (d1, _) <- choice (Outcome 0) (Outcome 1)
+              (d2, _) <- choice (Outcome 0) (Outcome 1)
+              g <- substitute (IntMap.fromList [(0, ADDTerm (Outcome 0)), (1, d2)]) d1
+              return (d1, d2, g)) emptyManager
+        let node r = case r of
+              ADDRef (NodeId n) -> nodeTable mgr IntMap.! n
+              _                 -> error "expected a node"
+        addLow (node grafted) @?= ADDTerm (Outcome 0)
+        addHigh (node grafted) @?= inner
+        top /= grafted @? "grafting must build a new root"
 
-    , testCase "bddIte f False True = bddNot f" $
-        runBDD (do
-          (v, _) <- newVar
-          r <- bddIte v BDDFalse BDDTrue
-          return (r == bddNot v)) @? "ite f 0 1 should be the complemented edge"
+    , testCase "substitute leaves Reject in place" $
+        runADD (substitute IntMap.empty (ADDTerm Reject)) @?= ADDTerm Reject
 
-    , testCase "bddIte f g g = g" $
-        runBDD (do
-          (a, _) <- newVar
-          (b, _) <- newVar
-          r <- bddIte a b b
-          return (r == b)) @? "both branches equal"
+    , testCase "a substitution making both children equal reduces" $
+        runADD (do
+          (d, _) <- choice (Outcome 0) (Outcome 1)
+          substitute (IntMap.fromList [ (0, ADDTerm (Outcome 7))
+                                      , (1, ADDTerm (Outcome 7)) ]) d)
+          @?= ADDTerm (Outcome 7)
 
-    , testCase "bddAny of no disjuncts is False" $
-        runBDD (bddAny []) @?= BDDFalse
+    , testCase "collapse merges terminals and re-reduces" $
+        runADD (do
+          (d, _) <- choice (Outcome 0) (Outcome 1)
+          collapse (const (Outcome 0)) d) @?= ADDTerm (Outcome 0)
 
-    , testCase "bddAny of one disjunct is itself" $
-        runBDD (do
-          (v, _) <- newVar
-          r <- bddAny [v]
-          return (r == v)) @? "singleton disjunction"
-
-    , testCase "bddAny agrees with a right fold of bddOr" $
-        runBDD (do
-          (a, _) <- newVar
-          (b, _) <- newVar
-          (c, _) <- newVar
-          balanced <- bddAny [a, b, c]
-          folded <- bddOr a =<< bddOr b c
-          return (balanced == folded)) @? "balanced fold = linear fold"
+    , testCase "a collapse separating terminals preserves the node" $
+        runADD (do
+          (d, _) <- choice (Outcome 0) (Outcome 1)
+          d' <- collapse id d
+          return (d == d')) @? "identity collapse is identity"
     ]
 
-  , testGroup "Canonicalisation and sharing"
-    [ testCase "De Morgan: a AND b and NOT (NOT a OR NOT b) are the same node" $
-        runBDD (do
-          (a, _) <- newVar
-          (b, _) <- newVar
-          conj <- bddAnd a b
-          disj <- bddOr (bddNot a) (bddNot b)
-          return (conj == bddNot disj)) @? "complement pair must not be interned twice"
+  , testGroup "Reachability"
+    [ testCase "reachable reports only the root's nodes" $ do
+        let ((d1, _), mgr) = runState (do
+              r1 <- choice (Outcome 0) (Outcome 1)
+              r2 <- choice (Outcome 1) (Outcome 2)
+              return (r1, r2)) emptyManager
+        IntMap.size (reachable mgr (fst d1)) @?= 1
+        IntMap.size (nodeTable mgr) @?= 2
 
-    , testCase "De Morgan interns 3 nodes, not 4" $
-        runBDD (do
-          (a, _) <- newVar
-          (b, _) <- newVar
-          _ <- bddAnd a b
-          _ <- bddOr (bddNot a) (bddNot b)
-          nodeCount) @?= 3
-
-    , testCase "bddAnd is commutative and shares the node" $
-        runBDD (do
-          (a, _) <- newVar
-          (b, _) <- newVar
-          ab <- bddAnd a b
-          ba <- bddAnd b a
-          n <- nodeCount
-          return (ab == ba, n)) @?= (True, 3)
-    ]
-
-  , testGroup "Restrict"
-    [ testCase "restrict a AND b on the top variable" $
-        runBDD (do
-          (a, la) <- newVar
-          (b, _) <- newVar
-          ab <- bddAnd a b
-          t <- bddRestrict ab la True
-          f <- bddRestrict ab la False
-          return (t == b, f)) @?= (True, BDDFalse)
-
-    , testCase "restrict a AND b on the lower variable" $
-        runBDD (do
-          (a, _) <- newVar
-          (b, lb) <- newVar
-          ab <- bddAnd a b
-          t <- bddRestrict ab lb True
-          f <- bddRestrict ab lb False
-          return (t == a, f)) @?= (True, BDDFalse)
-
-    , testCase "restrict on a variable above the root is a no-op" $
-        runBDD (do
-          (_, la) <- newVar
-          (b, _) <- newVar
-          r <- bddRestrict b la True
-          return (r == b)) @? "variable not in this sub-BDD"
-
-    , testCase "restrict terminals" $
-        runBDD (do
-          (_, la) <- newVar
-          t <- bddRestrict BDDTrue la True
-          f <- bddRestrict BDDFalse la True
-          return (t, f)) @?= (BDDTrue, BDDFalse)
-    ]
-
-  , testGroup "lookupNode"
-    [ testCase "terminals have no node" $
-        runBDD (do
-          t <- lookupNode BDDTrue
-          f <- lookupNode BDDFalse
-          return (t, f)) @?= (Nothing, Nothing)
-
-    , testCase "a complemented reference negates both children" $
-        runBDD (do
-          (v, _) <- newVar
-          pos <- lookupNode v
-          neg <- lookupNode (bddNot v)
-          return (pos, neg))
-          @?= ( Just (BDDNode (VarLabel 0) BDDFalse BDDTrue)
-              , Just (BDDNode (VarLabel 0) BDDTrue BDDFalse) )
+    , testCase "terminals reach nothing" $
+        IntMap.size (reachable emptyManager (ADDTerm Reject)) @?= 0
     ]
 
   , testGroup "WMC"
-    [ testCase "constants" $ do
-        unProb (wmc probF emptyManager IntMap.empty BDDTrue) @?= 1.0
-        unProb (wmc probF emptyManager IntMap.empty BDDFalse) @?= 0.0
+    [ testCase "terminals take their interpretation" $ do
+        unProb (wmc probF (is (Outcome 3)) emptyManager IntMap.empty
+                  (ADDTerm (Outcome 3))) @?= 1.0
+        unProb (wmc probF (is (Outcome 3)) emptyManager IntMap.empty
+                  (ADDTerm Reject)) @?= 0.0
 
     , testCase "single variable" $ do
-        let ((var, vl), mgr) = runState newVar emptyManager
-        unProb (wmc probF mgr (probsOf [(vl, 0.7)]) var) @?= 0.7
+        let ((d, vl), mgr) = runState (choice Reject (Outcome 0)) emptyManager
+        unProb (wmc probF (is (Outcome 0)) mgr (probsOf [(vl, 0.7)]) d) @?= 0.7
 
-    , testCase "AND of two variables" $ do
-        let ((r, l1, l2), mgr) = runState (do
-              (a, la) <- newVar
-              (b, lb) <- newVar
-              ab <- bddAnd a b
-              return (ab, la, lb)) emptyManager
-        unProb (wmc probF mgr (probsOf [(l1, 0.5), (l2, 0.5)]) r) @?= 0.25
+    , testCase "two stacked variables multiply" $ do
+        let ((d, l1, l2), mgr) = runState (do
+              (inner, lb) <- choice Reject (Outcome 0)
+              la <- newVar
+              outer <- mkNode (ADDNode la (ADDTerm Reject) inner)
+              return (outer, la, lb)) emptyManager
+        unProb (wmc probF (is (Outcome 0)) mgr (probsOf [(l1, 0.5), (l2, 0.5)]) d)
+          @?= 0.25
 
-    , testCase "OR of two variables (complemented edge under a weight)" $ do
-        let ((r, l1, l2), mgr) = runState (do
-              (a, la) <- newVar
-              (b, lb) <- newVar
-              ab <- bddOr a b
-              return (ab, la, lb)) emptyManager
-        unProb (wmc probF mgr (probsOf [(l1, 0.5), (l2, 0.5)]) r) @?= 0.75
+    , testCase "wmcBatch shares memo across roots" $ do
+        let ((roots, l1, l2), mgr) = runState (do
+              (inner, lb) <- choice Reject (Outcome 0)
+              la <- newVar
+              outer <- mkNode (ADDNode la (ADDTerm Reject) inner)
+              return ([inner, outer], la, lb)) emptyManager
+        map unProb (wmcBatch probF (is (Outcome 0)) mgr
+                      (probsOf [(l1, 0.5), (l2, 0.25)]) roots)
+          @?= [0.25, 0.125]
 
-    , testCase "wmcBatch over a shared manager" $ do
-        let ((bdds, l1, l2), mgr) = runState (do
-              (a, la) <- newVar
-              (b, lb) <- newVar
-              conj <- bddAnd a b
-              disj <- bddOr a b
-              return ([a, b, conj, disj], la, lb)) emptyManager
-        map unProb (wmcBatch probF mgr (probsOf [(l1, 0.5), (l2, 0.25)]) bdds)
-          @?= [0.5, 0.25, 0.125, 0.625]
+    , testCase "wmcMarginal agrees with per-outcome wmc" $ do
+        let ((d, l1, l2), mgr) = runState (do
+              (inner, lb) <- choice (Outcome 1) (Outcome 2)
+              la <- newVar
+              outer <- mkNode (ADDNode la (ADDTerm (Outcome 0)) inner)
+              return (outer, la, lb)) emptyManager
+            weights = probsOf [(l1, 0.5), (l2, 0.25)]
+        Map.map unProb (wmcMarginal probF mgr weights d)
+          @?= Map.fromList [ (i, unProb (wmc probF (is (Outcome i)) mgr weights d))
+                           | i <- [0, 1, 2] ]
     ]
   ]

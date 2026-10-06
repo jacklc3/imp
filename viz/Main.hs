@@ -5,8 +5,7 @@ import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map.Strict as Map
 
 import Imp.Diagram (VarLabel(..))
-import Imp.Diagram.Compile (compile)
-import Imp.Diagram.WMC (Weight(..))
+import Imp.Diagram.Compile (Compiled(..), compile)
 import Imp.DSL (Imp)
 import Imp.Inference (credalVertices, intervalExpectation, intervalProbability)
 import Imp.Examples.Ellsberg as E
@@ -36,11 +35,11 @@ overviewSimplex = simplexSVG ("R", "G", "B")
 figureEntries :: [VizEntry]
 figureEntries =
   [ VizEntry "dependent — 1 Knightian choice (line segment)"
-      srcDependent (mkBddSVG K.dependent)
+      srcDependent (mkAddSVG K.dependent)
   , VizEntry "independent — 2 Knightian choices (quadrilateral)"
-      srcIndependent (mkBddSVG K.independent)
+      srcIndependent (mkAddSVG K.independent)
   , VizEntry "polytope — composed intervals"
-      (srcPolytope ++ expectNote) (mkBddSVG P.polytope)
+      (srcPolytope ++ expectNote) (mkAddSVG P.polytope)
   ]
 
 -- | Lower/upper expectation shown under the polytope snippet.
@@ -173,15 +172,15 @@ imdpSection =
     , "</div>"
     ]
 
--- | Compile to one event BDD per value, render as SVG.
-mkBddSVG :: (Ord a, Show a) => Imp g a -> String
-mkBddSVG prog =
-  let (mgr, weights, knights, events) = compile prog
-      knightName = IntMap.fromList [ (i, name) | (name, i) <- Map.toList knights ]
-      names = Map.fromList $
-        [ (VarLabel k, knightName IntMap.! i) | (k, Knight i) <- IntMap.toList weights ] ++
-        [ (VarLabel k, "flip") | (k, Prob _) <- IntMap.toList weights ]
-  in bddSVG mgr names [ (show v, bdd) | (v, bdd) <- Map.toList events ]
+-- | Compile to the joint diagram, render as SVG.
+mkAddSVG :: (Ord a, Show a) => Imp g a -> String
+mkAddSVG prog =
+  let c = compile prog
+      knightName = Map.fromList [ (vl, name) | (name, vl) <- Map.toList (cKnights c) ]
+      names = Map.fromList
+        [ (VarLabel k, Map.findWithDefault "flip" (VarLabel k) knightName)
+        | (k, _) <- IntMap.toList (cWeights c) ]
+  in addSVG (cManager c) names (show <$> cOutcomes c) (cRoot c)
 
 -- | A program's credal-set vertices in barycentric coordinates.
 bary3 :: Ord a => (a, a, a) -> Imp g a -> [(Double, Double, Double)]

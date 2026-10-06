@@ -19,6 +19,7 @@ import GHC.TypeLits (KnownNat, KnownSymbol, Nat, Symbol, natVal, type (-))
 
 import Bench
   ( BenchCase(..)
+  , BenchConfig(..)
   , defaultConfig
   , runAll
   )
@@ -66,7 +67,18 @@ benchCases =
   , BenchCase 13 (mkEllsberg @13) (== 12)
   , BenchCase 14 (mkEllsberg @14) (== 13)
   , BenchCase 15 (mkEllsberg @15) (== 14)
+  , BenchCase 16 (mkEllsberg @16) (== 15)
+  , BenchCase 18 (mkEllsberg @18) (== 17)
+  , BenchCase 20 (mkEllsberg @20) (== 19)
+  , BenchCase 24 (mkEllsberg @24) (== 23)
+  , BenchCase 28 (mkEllsberg @28) (== 27)
+  , BenchCase 32 (mkEllsberg @32) (== 31)
   ]
 
+-- | Enumeration doubles per step, so it is capped well below the sizes the
+--   one-pass methods reach.
+ellsbergConfig :: BenchConfig
+ellsbergConfig = defaultConfig { bcMaxExactN = Just 16 }
+
 main :: IO ()
-main = runAll defaultConfig benchCases
+main = runAll ellsbergConfig benchCases

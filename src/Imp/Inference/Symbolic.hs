@@ -15,8 +15,8 @@ import qualified Data.List as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 
-import Imp.Diagram.Compile (compile)
-import Imp.Diagram.WMC (Weight(..), wmcBatch)
+import Imp.Diagram.Compile (Compiled(..), compile)
+import Imp.Diagram.WMC (Weight(..), wmcMarginal)
 import Imp.DSL (Imp)
 import Imp.Semiring
 
@@ -35,8 +35,10 @@ polyWeights w = case w of
 -- | Each value's count polynomial together with the total-mass polynomial.
 compilePolys :: Ord a => Imp g a -> (Map a PolyS, PolyS)
 compilePolys prog =
-  let (mgr, weights, _, worlds) = compile prog
-      counts = wmcBatch polyWeights mgr weights worlds
+  let c = compile prog
+      byIndex = wmcMarginal polyWeights (cManager c) (cWeights c) (cRoot c)
+      counts  = Map.fromList [ (v, Map.findWithDefault zero i byIndex)
+                             | (i, v) <- Map.toList (cOutcomes c) ]
   in (counts, sumS (Map.elems counts))
 
 -- | Exact per-value marginal bounds, computed symbolically.

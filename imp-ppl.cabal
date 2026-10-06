@@ -1,7 +1,7 @@
 cabal-version: 3.0
 name:          imp-ppl
 version:       0.1.0.1
-synopsis:      Imprecise probabilistic programming via BDDs
+synopsis:      Imprecise probabilistic programming via decision diagrams
 description:
   A DSL for discrete probabilistic programs with Knightian uncertainty,
   where some probabilities are not precisely known. Programs compile to
@@ -60,6 +60,7 @@ library
     Imp.Inference.Enumerate
     Imp.Inference.Optimize
     Imp.Inference.Symbolic
+    Imp.Inference.Sweep
     Imp.Examples.Basic
     Imp.Examples.Ellsberg
     Imp.Examples.IMDP
@@ -81,7 +82,7 @@ library
     TypeFamilies
   ghc-options: -Wall -Wcompat -Wmissing-deriving-strategies
 
--- Development aid: renders credal sets and BDDs to index.html.
+-- Development aid: renders credal sets and diagrams to index.html.
 executable viz
   if !flag(dev)
     buildable: False
@@ -124,6 +125,16 @@ executable bench-ellsberg
   main-is: Ellsberg.hs
   other-modules: Bench
 
+executable bench-width
+  import: bench-common
+  main-is: Width.hs
+  other-modules: Bench
+
+executable bench-observe
+  import: bench-common
+  main-is: Observe.hs
+  other-modules: Bench
+
 test-suite test
   type: exitcode-stdio-1.0
   hs-source-dirs: test
@@ -133,8 +144,10 @@ test-suite test
     Test.Combinators
     Test.DSL
     Test.Examples
+    Test.Gen
     Test.Inference
     Test.Semiring
+    Test.Sweep
     Test.Util
   build-depends:
     base,

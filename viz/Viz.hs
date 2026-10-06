@@ -2,8 +2,8 @@ module Viz
   ( -- * Simplex visualization
     CredalLayer(..)
   , simplexSVG
-    -- * BDD visualization
-  , bddSVG
+    -- * Diagram visualization
+  , addSVG
     -- * HTML page
   , VizEntry(..)
   , htmlPage
@@ -11,17 +11,16 @@ module Viz
   ) where
 
 import Data.List (sort)
-import qualified Data.List as L
 import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 
-import Imp.Diagram (BDD(..), BDDNode(..), VarLabel(..), NodeId(..))
-import Imp.Diagram.Builder (BDDManager, nodeTable)
+import Imp.Diagram (ADD(..), ADDNode(..), Terminal(..), VarLabel(..), NodeId(..))
+import Imp.Diagram.Builder (ADDManager, nodeTable)
 
 import Viz.ConvexHull
 
-lookupNodeTable :: NodeId -> BDDManager -> Maybe BDDNode
+lookupNodeTable :: NodeId -> ADDManager -> Maybe ADDNode
 lookupNodeTable (NodeId n) mgr = IntMap.lookup n (nodeTable mgr)
 
 -- | A layer on the simplex: legend name, colour, and barycentric points.
@@ -106,33 +105,39 @@ simplexSVG (label1, label2, label3) layers = unlines $
               ++ "\" r=\"4\" fill=\"" ++ color ++ "\"/>"
             | (x,y) <- xys ]
 
--- | Generate an inline SVG of a BDD graph, laid out top-to-bottom.
-bddSVG :: BDDManager
+-- | Generate an inline SVG of the compiled diagram, laid out top-to-bottom
+--   with one terminal square per reachable outcome.
+addSVG :: ADDManager
        -> Map.Map VarLabel String   -- ^ human-readable variable names
-       -> [(String, BDD)]           -- ^ named root BDDs
+       -> Map.Map Int String        -- ^ outcome labels, by terminal index
+       -> ADD                       -- ^ the root
        -> String
-bddSVG mgr varNames roots =
+addSVG mgr varNames outNames root =
   let -- Collect reachable nodes
-      allNids  = collectNids mgr (map snd roots)
+      allNids  = collectNids mgr root
       nodeList = [ (nid, node) | nid <- allNids
                                 , Just node <- [lookupNodeTable nid mgr] ]
 
       -- Group by variable, sorted ascending
       byVar = Map.fromListWith (flip (++))
-                [(bddVar node, [nid]) | (nid, node) <- nodeList]
+                [(addVar node, [nid]) | (nid, node) <- nodeList]
       layers = Map.toAscList byVar             -- [(VarLabel, [NodeId])]
       nLayers = length layers
+
+      -- Reachable terminals, 'Outcome's first
+      terminals = sort $ Set.toList $ Set.fromList $
+        [ t | (_, ADDNode _ lo hi) <- nodeList
+            , ADDTerm t <- [lo, hi] ] ++ [ t | ADDTerm t <- [root] ]
 
       -- Layout constants
       nodeR   = 18.0
       layerH  = 80.0
       colW    = 90.0
       topPad  = 45.0
-      rootH   = 30.0
 
       -- Determine SVG width from widest row
       maxCols   = maximum $ [length nids | (_, nids) <- layers]
-                          ++ [length roots, 2]
+                          ++ [length terminals, 2]
       svgW      = max 260 (fromIntegral maxCols * colW + 60)
 
       -- Center a row of items horizontally, return list of (item, x)
@@ -145,44 +150,31 @@ bddSVG mgr varNames roots =
             x0 = (svgW - tw) / 2
         in [(item, x0 + fromIntegral i * colW) | (i, item) <- zip [0 :: Int ..] items]
 
-      -- Root label positions
-      rootRow = centerRow roots
-
       -- Node positions (by layer)
       nodePos :: Map.Map NodeId (Double, Double)
       nodePos = Map.fromList $ concat
         [ [(nid, (x, y))
           | (nid, x) <- centerRow (sort nids)]
         | (li, (_, nids)) <- zip [0::Int ..] layers
-        , let y = topPad + rootH + fromIntegral li * layerH
+        , let y = topPad + fromIntegral li * layerH
         ]
 
       -- Terminal row
-      termY  = topPad + rootH + fromIntegral nLayers * layerH
-      trueX  = svgW / 2 - colW / 2
-      falseX = svgW / 2 + colW / 2
-      svgH   = termY + 55
+      termY   = topPad + fromIntegral nLayers * layerH
+      termPos = Map.fromList [ (t, x) | (t, x) <- centerRow terminals ]
+      svgH    = termY + 55
 
-      -- Resolve a BDD to its (x,y) position
-      posOf :: BDD -> (Double, Double)
-      posOf BDDTrue      = (trueX,  termY)
-      posOf BDDFalse     = (falseX, termY)
-      posOf (BDDRef nid)  = Map.findWithDefault (svgW/2, 0) nid nodePos
-      posOf (BDDComp nid) = Map.findWithDefault (svgW/2, 0) nid nodePos
+      -- Resolve a child to its (x,y) position
+      posOf :: ADD -> (Double, Double)
+      posOf (ADDTerm t)   = (Map.findWithDefault (svgW/2) t termPos, termY)
+      posOf (ADDRef nid)  = Map.findWithDefault (svgW/2, 0) nid nodePos
 
-      isComp (BDDComp _) = True
-      isComp _           = False
-
-      mkLine x1 y1 x2 y2 dashed comp =
+      mkLine x1 y1 x2 y2 dashed =
         "  <line x1=\"" ++ showCoord x1 ++ "\" y1=\"" ++ showCoord y1
         ++ "\" x2=\"" ++ showCoord x2 ++ "\" y2=\"" ++ showCoord y2
-        ++ "\" stroke=\"" ++ (if comp then "#d32f2f" else if dashed then "#999" else "#444")
+        ++ "\" stroke=\"" ++ (if dashed then "#999" else "#444")
         ++ "\" stroke-width=\"" ++ (if dashed then "1" else "1.5")
         ++ "\"" ++ (if dashed then " stroke-dasharray=\"5,3\"" else "") ++ "/>"
-
-      mkCompDot x y =
-        "<circle cx=\"" ++ showCoord x ++ "\" cy=\"" ++ showCoord y
-        ++ "\" r=\"4\" fill=\"white\" stroke=\"#d32f2f\" stroke-width=\"1.5\"/>"
 
       mkCircle x y label =
         "  <circle cx=\"" ++ showCoord x ++ "\" cy=\"" ++ showCoord y ++ "\" r=\"" ++ showCoord nodeR
@@ -192,22 +184,18 @@ bddSVG mgr varNames roots =
         ++ label ++ "</text>"
 
       mkSquare x y label color =
-        "  <rect x=\"" ++ showCoord (x - 14) ++ "\" y=\"" ++ showCoord (y - 14)
-        ++ "\" width=\"28\" height=\"28\" rx=\"3\" fill=\""
+        "  <rect x=\"" ++ showCoord (x - 20) ++ "\" y=\"" ++ showCoord (y - 14)
+        ++ "\" width=\"40\" height=\"28\" rx=\"3\" fill=\""
         ++ color ++ "\" stroke=\"#333\" stroke-width=\"1\"/>"
         ++ "<text x=\"" ++ showCoord x ++ "\" y=\"" ++ showCoord (y + 5)
         ++ "\" text-anchor=\"middle\" font-family=\"sans-serif\""
-        ++ " font-size=\"13\" font-weight=\"bold\">"
+        ++ " font-size=\"12\" font-weight=\"bold\">"
         ++ label ++ "</text>"
 
-      -- Draw an edge from a source point to a child BDD: the connecting
-      -- line plus, when the child is a complemented reference, the little
-      -- red complemented-edge dot at the child end.
       edgeFrom x1 y1 child dashed =
         let (x2, y2) = posOf child
-            r2 = if child == BDDTrue || child == BDDFalse then 14 else nodeR
-        in mkLine x1 y1 x2 (y2 - r2) dashed (isComp child)
-           ++ if isComp child then mkCompDot x2 (y2 - r2) else ""
+            r2 = case child of ADDTerm _ -> 14; _ -> nodeR
+        in mkLine x1 y1 x2 (y2 - r2) dashed
 
       header = "<svg xmlns=\"http://www.w3.org/2000/svg\""
                ++ " viewBox=\"0 0 " ++ showCoord svgW ++ " " ++ showCoord svgH ++ "\""
@@ -215,7 +203,7 @@ bddSVG mgr varNames roots =
                ++ "<rect width=\"100%\" height=\"100%\" fill=\"white\"/>"
       edgeElems = concat
         [ case lookupNodeTable nid mgr of
-            Just (BDDNode _ lo hi) ->
+            Just (ADDNode _ lo hi) ->
               let (x, y) = Map.findWithDefault (0,0) nid nodePos
               in [ edgeFrom x (y + nodeR) lo True     -- lo = dashed (0-branch)
                  , edgeFrom x (y + nodeR) hi False    -- hi = solid  (1-branch)
@@ -223,28 +211,21 @@ bddSVG mgr varNames roots =
             Nothing -> []
         | nid <- allNids
         ]
-      rootEdges =
-        [ edgeFrom rx (rootH + 8) bdd False
-        | ((_, bdd), (_, rx)) <- zip roots rootRow
-        ]
       nodeElems =
-        [ mkCircle x y (vName varNames (bddVar node))
+        [ mkCircle x y (vName varNames (addVar node))
         | (nid, node) <- nodeList
         , let (x, y) = Map.findWithDefault (0,0) nid nodePos
         ]
       termElems =
-        [ mkSquare trueX  termY "T" "#c8e6c9"
-        , mkSquare falseX termY "F" "#ffcdd2"
-        ]
-      rootLabels =
-        [ "  <text x=\"" ++ showCoord rx ++ "\" y=\"" ++ showCoord rootH
-          ++ "\" text-anchor=\"middle\" font-family=\"sans-serif\""
-          ++ " font-size=\"14\" font-weight=\"bold\">" ++ name ++ "</text>"
-        | ((name, _), (_, rx)) <- zip roots rootRow
+        [ mkSquare x termY label color
+        | (t, x) <- Map.toList termPos
+        , let (label, color) = case t of
+                Outcome i -> (Map.findWithDefault (show i) i outNames, "#c8e6c9")
+                Reject    -> ("R", "#ffcdd2")
         ]
       edgeAnnotations = concat
         [ case lookupNodeTable nid mgr of
-            Just (BDDNode _ lo hi) ->
+            Just (ADDNode _ lo hi) ->
               let (x, y)   = Map.findWithDefault (0,0) nid nodePos
                   (lx, _)  = posOf lo
                   (hx, _)  = posOf hi
@@ -264,16 +245,16 @@ bddSVG mgr varNames roots =
 
   in unlines $
        [header]
-       ++ edgeElems ++ rootEdges
+       ++ edgeElems
        ++ nodeElems ++ termElems
-       ++ rootLabels ++ edgeAnnotations
+       ++ edgeAnnotations
        ++ ["</svg>"]
 
--- | An entry for the HTML page: title, source code, and BDD SVG.
+-- | An entry for the HTML page: title, source code, and diagram SVG.
 data VizEntry = VizEntry
   { veTitle  :: !String
   , veSource :: !String   -- ^ Haskell source snippet
-  , veBddSvg :: !String   -- ^ inline SVG
+  , veAddSvg :: !String   -- ^ inline SVG
   }
 
 -- | Generate a self-contained HTML page with embedded SVG visualizations.
@@ -308,7 +289,7 @@ htmlPage simplex entries extras = unlines $
   , "</style>"
   , "</head><body>"
   , "<h1>imp &mdash; imprecise probabilistic programming</h1>"
-  , "<p>Credal sets and BDD compilation for examples from"
+  , "<p>Credal sets and diagram compilation for examples from"
   , "  Liell-Cock &amp; Staton (POPL 2025), Figure 1.</p>"
   , ""
   , "<h2>Credal sets on the probability simplex</h2>"
@@ -317,7 +298,7 @@ htmlPage simplex entries extras = unlines $
   , "<div class=\"legend\">Dashed grid at 0.25 / 0.5 / 0.75 probability levels.</div>"
   , "</div></div>"
   , ""
-  , "<h2>Source &amp; BDD compilation</h2>"
+  , "<h2>Source &amp; diagram compilation</h2>"
   , "<p class=\"legend\">Solid lines = hi (1) branch &nbsp; Dashed = lo (0) branch"
   , "  &nbsp; <span style=\"color:#d32f2f\">Red &#x25cb;</span> = complemented edge</p>"
   , "<div class=\"row\">"
@@ -355,16 +336,14 @@ vName varNames vl = case Map.lookup vl varNames of
   Nothing -> "v" ++ show (unVarLabel vl)
 
 -- | All internal node ids reachable from the given roots, each visited once.
-collectNids :: BDDManager -> [BDD] -> [NodeId]
-collectNids mgr = Set.toList . L.foldl' go Set.empty
+collectNids :: ADDManager -> ADD -> [NodeId]
+collectNids mgr = Set.toList . go Set.empty
   where
-    go seen BDDTrue       = seen
-    go seen BDDFalse      = seen
-    go seen (BDDRef nid)  = visit seen nid
-    go seen (BDDComp nid) = visit seen nid
+    go seen (ADDTerm _)   = seen
+    go seen (ADDRef nid)  = visit seen nid
 
     visit seen nid
       | nid `Set.member` seen = seen
       | otherwise = case lookupNodeTable nid mgr of
           Nothing                -> Set.insert nid seen
-          Just (BDDNode _ lo hi) -> go (go (Set.insert nid seen) lo) hi
+          Just (ADDNode _ lo hi) -> go (go (Set.insert nid seen) lo) hi

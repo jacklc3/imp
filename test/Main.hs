@@ -7,6 +7,8 @@ import qualified Test.DSL as DSL
 import qualified Test.Combinators as Combinators
 import qualified Test.Inference as Inference
 import qualified Test.Examples as Examples
+import qualified Test.Sweep as Sweep
+import qualified Test.Gen as Gen
 
 main :: IO ()
 main = defaultMain $ testGroup "imp"
@@ -16,4 +18,6 @@ main = defaultMain $ testGroup "imp"
   , Combinators.tests
   , Inference.tests
   , Examples.tests
+  , Sweep.tests
+  , Gen.tests
   ]

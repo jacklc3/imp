@@ -13,12 +13,14 @@ import Control.Monad (guard)
 import Data.Bool (bool)
 import Data.Maybe (fromMaybe)
 import Data.Ord (clamp)
+import qualified Data.IntMap.Strict as IntMap
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import qualified Data.Vector as V
 
-import Imp.Diagram.Compile (compile)
-import Imp.Diagram.WMC (Weight(..), wmcBatch)
+import Imp.Diagram (unVarLabel)
+import Imp.Diagram.Compile (Compiled(..), compile)
+import Imp.Diagram.WMC (Weight(..), wmcMarginal)
 import Imp.DSL (Imp)
 import Imp.Semiring
 
@@ -57,11 +59,16 @@ optimizeExpectation :: Ord a
                     -> Double           -- ^ learning rate
                     -> (Map String Double, Double)
 optimizeExpectation prog score steps lr =
-  let (mgr, weights, knights, worlds) = compile prog
+  let c = compile prog
+      knights = (\vl -> case cWeights c IntMap.! unVarLabel vl of
+                          Knight i -> i
+                          Prob _   -> error "optimizeExpectation: not Knightian")
+                  <$> cKnights c
       params0 = V.replicate (Map.size knights) 0.5
       go n params = do
-        let counts = wmcBatch (dualWeights params) mgr weights worlds
-            aggr   = sumS [ dualConst (score v) .*. count | (v, count) <- Map.toList counts ]
+        let counts = wmcMarginal (dualWeights params) (cManager c) (cWeights c) (cRoot c)
+            aggr   = sumS [ dualConst (score (cOutcomes c Map.! i)) .*. count
+                          | (i, count) <- Map.toList counts ]
         DualS e de <- dualDiv aggr (sumS (Map.elems counts))
         let params'  = V.zipWith (\p dp -> clamp (0, 1) (p + lr * dp)) params de
             continue = n > 0 && V.sum (V.map (\x -> x * x) de) > 1e-12

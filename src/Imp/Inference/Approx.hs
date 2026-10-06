@@ -12,8 +12,9 @@ import Control.Monad.State.Strict (runState)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 
-import Imp.Diagram.Builder (bddAny)
-import Imp.Diagram.Compile (compile)
+import Imp.Diagram (Terminal(..))
+import Imp.Diagram.Builder (collapse)
+import Imp.Diagram.Compile (Compiled(..), compile)
 import Imp.Diagram.WMC (Weight(..), wmc, wmcBatch)
 import Imp.DSL (Imp)
 import Imp.Semiring
@@ -25,15 +26,26 @@ intervalWeights w = case w of
   Knight _ -> (IntervalS 0 1, IntervalS 0 1)
 
 -- | Group the return values by @key@, returning the total-mass interval
---   and one interval per group
+--   and one interval per group.  Each group's diagram is collapsed to a
+--   two-terminal indicator first: interval WMC is structure-sensitive, and
+--   the collapse restores the reduction the coarser function admits.
 compileApprox :: (Ord a, Ord k) => Imp g a -> (a -> k) -> (IntervalS, Map k IntervalS)
 compileApprox prog key =
-  let (mgr, weights, _, worlds) = compile prog
-      blocks = Map.fromListWith (++) [ (key v, [g]) | (v, g) <- Map.toList worlds ]
-      (bdds, mgr')      = runState (traverse bddAny blocks) mgr
-      (evidence, mgr'') = runState (bddAny (Map.elems bdds)) mgr'
-  in ( wmc intervalWeights mgr'' weights evidence
-     , wmcBatch intervalWeights mgr'' weights bdds )
+  let c = compile prog
+      classOf = key . (cOutcomes c Map.!)
+      inGroup k t = case t of
+        Outcome i | classOf i == k -> Outcome 1
+        _                          -> Outcome 0
+      feasible t = case t of
+        Outcome _ -> Outcome 1
+        Reject    -> Outcome 0
+      groups = Map.fromList [ (classOf i, ()) | i <- Map.keys (cOutcomes c) ]
+      build = (,) <$> Map.traverseWithKey (\k _ -> collapse (inGroup k) (cRoot c)) groups
+                  <*> collapse feasible (cRoot c)
+      ((blocks, evidence), mgr) = runState build (cManager c)
+      boolLabel t = if t == Outcome 1 then one else zero
+  in ( wmc intervalWeights boolLabel mgr (cWeights c) evidence
+     , wmcBatch intervalWeights boolLabel mgr (cWeights c) blocks )
 
 -- | Interval division where the quotient stays in @[0, 1]@.
 intervalDiv :: IntervalS -> IntervalS -> IntervalS

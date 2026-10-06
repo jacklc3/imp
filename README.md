@@ -1,9 +1,9 @@
 # Imp
 
-Imprecise probabilistic programming via BDDs in Haskell.
+Imprecise probabilistic programming via decision diagrams in Haskell.
 
 **Imp** is a domain-specific language for discrete probabilistic programs with *Knightian uncertainty*, where some probabilities are not precisely known.
-Programs compile to binary decision diagrams (BDDs) for inference via weighted model counting.
+Programs compile to a multi-terminal decision diagram (an ADD) for inference via weighted model counting.
 
 Unlike standard probabilistic programming, **Imp** computes *credal sets*.
 These are convex sets of distributions that capture all possibilities consistent with the specified uncertainty,
@@ -14,7 +14,7 @@ enabling reasoning under ambiguity in settings like decision-making, planning, a
 | Concept | Description |
 |---------|-------------|
 | **Graded Monad DSL** | Programs have type `Imp (g :: [Symbol]) a`, where `g` is a type-level set of *Knightian names* tracking sources of adversarial uncertainty. Uses `QualifiedDo` for ergonomic do-notation. |
-| **BDD Compilation** | Both probabilistic flips and Knightian choices compile to BDD variables. Probabilistic variables get weights for WMC whereas Knightian variables are left free. |
+| **Diagram Compilation** | Both probabilistic flips and Knightian choices compile to diagram variables. Probabilistic variables get weights for WMC whereas Knightian variables are left free. |
 | **Semiring-parametric Inference** | Inference is performed via semiring-parametric WMC enabling different inference methods based on the instantiation. |
 | **Enumeration via Probabilities** | Computes the full credal set by enumerating Knightian valuations, giving exact lower and upper probabilities. |
 | **Optimization via Dual Numbers** | Performs gradient ascent over the Knightian weights to search for probability bounds. |
@@ -77,11 +77,13 @@ cabal test
 
 # Dev tooling below (requires the `dev` flag)
 
-# Benchmarks (each emits CSV to stdout: N,method,time_s):
-cabal run -f dev bench-ellsberg  # n-way Ellsberg, N = 2..15
+# Benchmarks (each emits CSV to stdout: N,method,time_s,lo,hi,abs_err,ref):
+cabal run -f dev bench-ellsberg  # n-way Ellsberg, N = 2..32
 cabal run -f dev bench-robot     # n-step robot IMDP, N = 1..8
+cabal run -f dev bench-width     # all-wide chain, the branch-and-bound regime
+cabal run -f dev bench-observe   # conditioning-heavy chain, the Dinkelbach regime
 
-# Visualization tool (generates index.html with credal set plots and BDD diagrams)
+# Visualization tool (generates index.html with credal set plots and diagrams)
 cabal run -f dev viz
 open index.html
 ```
@@ -96,15 +98,16 @@ open index.html
 | `Imp.DSL.Grade` | Type-level grade algebra: `Merge`, `Union`, `TagAll` |
 | `Imp.DSL.Combinators` | Iteration combinators: `mapName`, `intervalMap`, `foldN`, `scanN`, `foldMN` |
 | `Imp.Semiring` | `Semiring` class, `ProbS`, `DualS`, `IntervalS`, `PolyS` |
-| `Imp.Diagram` | Core BDD types |
-| `Imp.Diagram.Builder` | Hash-consed BDD manager, ITE/And/Or operations |
-| `Imp.Diagram.Compile` | Compilation from `Imp` programs to BDDs |
+| `Imp.Diagram` | Core decision-diagram types |
+| `Imp.Diagram.Builder` | Hash-consed diagram manager, substitution and collapse |
+| `Imp.Diagram.Compile` | Compilation from `Imp` programs to one joint diagram, `knightWidths` |
 | `Imp.Diagram.WMC` | Semiring-parametric weighted model counting |
-| `Imp.Inference` | Re-exports the four inference backends |
+| `Imp.Inference` | Re-exports the five inference backends |
 | `Imp.Inference.Enumerate` | Exact inference by Knightian valuation enumeration |
 | `Imp.Inference.Approx` | Sound outer bounds via interval WMC |
 | `Imp.Inference.Optimize` | Gradient ascent via dual number WMC |
 | `Imp.Inference.Symbolic` | Exact inference via polynomial WMC and corner search |
+| `Imp.Inference.Sweep` | Exact bounds via the joint sweep, branch and bound, and Dinkelbach |
 | `Imp.Examples.Basic` | Simple coin-flip programs with no Knightian uncertainty |
 | `Imp.Examples.Ellsberg` | The Ellsberg paradox: 30 Red balls, 60 Black or Yellow in unknown proportion |
 | `Imp.Examples.IMDP` | Interval MDP: robot navigation on a line |
@@ -163,21 +166,48 @@ trajectory = scanN @5 @"step" dynamics startPos step
 
 | Function | Description | Complexity |
 |----------|-------------|------------|
-| `preciseMarginal` | Exact marginals for programs with no Knightian uncertainty | O(\|BDD\|) |
-| `marginal` | Exact per-value lower/upper bounds via enumeration | O(2^k x \|BDD\|) |
-| `intervalProbability` | Exact lower/upper P(event) via enumeration | O(2^k x \|BDD\|) |
-| `intervalExpectation` | Exact lower/upper E[f] via enumeration | O(2^k x \|BDD\|) |
-| `marginalApprox` | Sound outer approximation via interval WMC | O(\|BDD\|) |
-| `intervalProbabilityApprox` | Sound outer approximation of P(event) | O(\|BDD\|) |
-| `intervalExpectationApprox` | Sound outer approximation of E[f] | O(\|BDD\|) |
-| `marginalSymbolic` | Exact per-value bounds via symbolic WMC | O(2^k x \|BDD\|) |
-| `intervalProbabilitySymbolic` | Exact lower/upper P(event) via symbolic WMC | O(2^k x \|BDD\|) |
-| `intervalExpectationSymbolic` | Exact lower/upper E[f] via symbolic WMC | O(2^k x \|BDD\|) |
-| `credalVertices` | The distributions per feasible Knightian valuation | O(2^k x \|BDD\|) |
-| `optimizeProbability` | Gradient-based optimization over the credal set | O(steps x k x \|BDD\|) |
-| `optimizeExpectation` | Gradient-based optimization of expectations | O(steps x k x \|BDD\|) |
+| `preciseMarginal` | Exact marginals for programs with no Knightian uncertainty | O(\|ADD\|) |
+| `marginal` | Exact per-value lower/upper bounds via enumeration | O(2^k x \|ADD\|) |
+| `intervalProbability` | Exact lower/upper P(event) via enumeration | O(2^k x \|ADD\|) |
+| `intervalExpectation` | Exact lower/upper E[f] via enumeration | O(2^k x \|ADD\|) |
+| `marginalApprox` | Sound outer approximation via interval WMC | O(\|ADD\|) |
+| `intervalProbabilityApprox` | Sound outer approximation of P(event) | O(\|ADD\|) |
+| `intervalExpectationApprox` | Sound outer approximation of E[f] | O(\|ADD\|) |
+| `marginalSymbolic` | Exact per-value bounds via symbolic WMC | O(2^k x \|ADD\|) |
+| `intervalProbabilitySymbolic` | Exact lower/upper P(event) via symbolic WMC | O(2^k x \|ADD\|) |
+| `intervalExpectationSymbolic` | Exact lower/upper E[f] via symbolic WMC | O(2^k x \|ADD\|) |
+| `intervalProbabilitySweep` | Exact lower/upper P(event) via the joint sweep | O(2^m x \|ADD\|) |
+| `intervalExpectationSweep` | Exact lower/upper E[f] via the joint sweep | O(2^m x \|ADD\|) |
+| `sweepExpectation` | As above, plus achieving corners and diagram statistics | O(2^m x \|ADD\|) |
+| `credalVertices` | The distributions per feasible Knightian valuation | O(2^k x \|ADD\|) |
+| `optimizeProbability` | Gradient-based optimization over the credal set | O(steps x k x \|ADD\|) |
+| `optimizeExpectation` | Gradient-based optimization of expectations | O(steps x k x \|ADD\|) |
 
-Where *k* = number of Knightian variables.
+Where *k* = number of Knightian variables and *m* = number of them with width above 1 (see below).
+
+### The joint sweep
+
+`Imp.Inference.Sweep` optimizes over the credal set jointly rather than per world.
+`compileJoint` merges the per-world guards into a single multi-terminal diagram, so each
+Knightian variable is decided once per path rather than once per world, and a bottom-up
+pass can pick each parameter's extreme locally.
+
+The pass is exact when every Knightian variable has **width 1**, meaning it is carried by a
+single node of the joint diagram; `knightWidths` reports the widths and `sweepStats` records
+which variables exceed 1. For those, the sweep enumerates corners depth-first and prunes
+with the relaxed pass, which is exponential only in *m*. Maximizing a multilinear function
+over a box is NP-hard, so the exponent cannot be removed, only kept small. Conditioning is
+handled by Dinkelbach iteration over the same pass. Everything that reaches the result is
+computed in `Rational`, so near-ties cannot pick a suboptimal corner; branch-and-bound
+pruning runs in double precision with a certified error radius, so the exact arithmetic is
+only paid where it decides the answer.
+
+Width 1 holds when each name is read in one context (`ellsberg`, `independent`, `polytope`),
+and fails when a name is shared across branches (`dependent`, `twoChild`) or read after the
+diagram has already split, as in chained models where a later step is carried by one node
+per prefix history it still matters under (`simpleRobot3`, `complexRobot`, `walk3`).
+`intervalExpectationApprox` is also a single pass, and stays a sound outer approximation
+rather than an exact one.
 
 ## Examples
 
@@ -200,8 +230,9 @@ The current version differs from the paper as follows.
 
 | Name | Change |
 |------|--------|
-| `compile` | Returns a tuple of BDD manager, variable weights, Knightian variable indices, and worlds as a map rather than an association list |
-| `wmc`, `wmcBatch` | Take a `Weight -> (s, s)` interpretation of the probability/Knightian weights into the semiring, rather than `WMCParams`; added `wmcBatch` for `Traversable`s |
+| `Imp.BDD.*` | Renamed to `Imp.Diagram.*`: the compiled structure is a multi-terminal diagram, not a BDD |
+| `compile` | Compiles to a single multi-terminal diagram over all worlds (a `Compiled` record) rather than one BDD guard per value; evidence violation is an explicit `Reject` terminal |
+| `wmc`, `wmcBatch`, `wmcMarginal` | Take a `Weight -> (s, s)` interpretation of the weights and a `Terminal -> s` interpretation of the outcomes, rather than `WMCParams`; `wmcMarginal` counts every outcome in one pass |
 | `ProbS` | Renamed from `RealS` |
 | `foldMN` | Renamed from `foldmN` |
 | `preciseMarginal`, `credalVertices` | Return maps instead of association lists |
@@ -209,4 +240,5 @@ The current version differs from the paper as follows.
 | `optimizeExpectation`, `optimizeProbability` | Renamed from `credalOptimize*`, take the program as the first argument, and return maps of Knightian weights rather than association lists |
 | `(>>=)`, `(>>)` | Carry an `Ord` constraint, permitting intermediate grouping of worlds in `compile`, which reduces the branching factor |
 | `Imp.Inference.Symbolic` | Implemented the polynomial semiring and corner search that the paper left for future work |
+| `Imp.Inference.Sweep` | New: joint-diagram optimization, exact under a width certificate and by branch and bound otherwise |
 | Empty credal set | Now uniformly throws an error when inferring bounds |
