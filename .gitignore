@@ -9,9 +9,6 @@ imp-artefact.zip
 .claude*
 *.DS_Store
 
-# Paper (not included in repo)
-paper/
-
 # Generated visualization outputs
 index.html
 *.dot
