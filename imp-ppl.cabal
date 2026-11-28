@@ -56,7 +56,6 @@ library
     Imp.DSL.Combinators
     Imp.DSL.Grade
     Imp.Inference
-    Imp.Inference.Approx
     Imp.Inference.Enumerate
     Imp.Inference.Optimize
     Imp.Inference.Symbolic
@@ -106,6 +105,7 @@ common bench-common
   build-depends:
     base,
     imp-ppl,
+    containers,
     time >= 1.12 && < 1.16
   default-language: GHC2021
   default-extensions:

@@ -1,18 +1,10 @@
--- | Exact credal inference by enumerating Knightian valuations.
---
---   The functions returning bounds throw an error if the evidence is
---   unsatisfiable, i.e. the credal set is empty.
+-- | The credal set, by enumerating Knightian valuations.
 module Imp.Inference.Enumerate
   ( preciseMarginal
   , credalVertices
   , cornerMarginal
-  , intervalProbability
-  , intervalExpectation
-  , marginal
   ) where
 
-import Data.Bool (bool)
-import qualified Data.List as L
 import Data.Maybe (mapMaybe)
 import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IntMap
@@ -21,7 +13,7 @@ import qualified Data.Map.Strict as Map
 
 import Imp.Diagram (unVarLabel)
 import Imp.Diagram.Compile (Compiled(..), compile)
-import Imp.Diagram.WMC (Weight(..), wmcMarginal)
+import Imp.Diagram.WMC (Weight(..), wmc)
 import Imp.DSL (Imp)
 import Imp.Semiring (ProbS(..))
 
@@ -37,16 +29,10 @@ cornerWeights corner w = case w of
   Prob p   -> (ProbS (1 - p), ProbS p)
   Knight i -> if corner IntMap.! i then (ProbS 0, ProbS 1) else (ProbS 1, ProbS 0)
 
--- | Compute the min and max of a non-empty list in a single strict pass.
-bounds :: Ord a => [a] -> (a, a)
-bounds []     = error "No feasible probabilities"
-bounds (x:xs) = L.foldl' step (x, x) xs
-  where step (!mn, !mx) y = (min mn y, max mx y)
-
 -- | The distribution at a corner, or Nothing if the corner is infeasible.
 distAt :: Ord a => Compiled a -> IntMap Bool -> Maybe (Map a Double)
 distAt c corner =
-  let counts = wmcMarginal (cornerWeights corner) (cManager c) (cWeights c) (cRoot c)
+  let counts = wmc (cornerWeights corner) (cManager c) (cWeights c) (cRoot c)
       row    = Map.fromList [ (v, maybe 0 unProb (Map.lookup i counts))
                             | (i, v) <- Map.toList (cOutcomes c) ]
       !total = sum row
@@ -58,7 +44,7 @@ distAt c corner =
 preciseMarginal :: Ord a => Imp '[] a -> Map a Double
 preciseMarginal prog =
   let c = compile prog
-      counts = wmcMarginal probWeights (cManager c) (cWeights c) (cRoot c)
+      counts = wmc probWeights (cManager c) (cWeights c) (cRoot c)
       total  = sum (unProb <$> counts)
   in if total > 0
        then Map.fromList [ (cOutcomes c Map.! i, unProb s / total)
@@ -78,26 +64,9 @@ credalVertices prog =
 
 -- | The distribution at a corner assigning every Knightian variable by name, or
 --   Nothing if the corner is infeasible.
-cornerMarginal :: Ord a => Compiled a -> Map String Bool -> Maybe (Map a Double)
-cornerMarginal c corner =
+cornerMarginal :: Ord a => Imp g a -> Map String Bool -> Maybe (Map a Double)
+cornerMarginal prog = \corner ->
   distAt c (IntMap.fromList [ (i, corner Map.! name)
                             | (name, vl) <- Map.toList (cKnights c)
                             , Knight i <- [cWeights c IntMap.! unVarLabel vl] ])
-
--- | Exact lower and upper probability of an event, by valuation enumeration.
-intervalProbability :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)
-intervalProbability prog predicate =
-  intervalExpectation prog (bool 0 1 . predicate)
-
--- | Exact lower and upper expectation of a real-valued function, by
---   valuation enumeration.
-intervalExpectation :: Ord a => Imp g a -> (a -> Double) -> (Double, Double)
-intervalExpectation prog score =
-  bounds [ sum [score v * p | (v, p) <- Map.toList d]
-         | d <- credalVertices prog ]
-
--- | Exact per-value marginal bounds, by valuation enumeration.
-marginal :: Ord a => Imp g a -> Map a (Double, Double)
-marginal prog = case credalVertices prog of
-  []    -> error "No feasible probabilities"
-  dists -> bounds <$> Map.unionsWith (++) [ (\x -> [x]) <$> d | d <- dists ]
+  where c = compile prog

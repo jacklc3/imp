@@ -1,4 +1,4 @@
--- | Tests the four WMC semirings directly.
+-- | Tests the three WMC semirings directly.
 module Test.Semiring (tests) where
 
 import qualified Data.Map.Strict as Map
@@ -25,16 +25,6 @@ tests = testGroup "Semiring"
         (zero .+. ProbS 0.25) @?= ProbS 0.25
         (one .*. ProbS 0.25) @?= ProbS 0.25
         (zero .*. ProbS 0.25) @?= ProbS 0.0
-    ]
-
-  , testGroup "IntervalS"
-    [ testCase "componentwise product and sum" $ do
-        (IntervalS 0.2 0.4 .*. IntervalS 0.5 0.6) @?= IntervalS 0.1 0.24
-        (IntervalS 0.2 0.4 .+. IntervalS 0.5 0.6) @?= IntervalS 0.7 1.0
-
-    , testCase "identities" $ do
-        (zero .+. IntervalS 0.2 0.4) @?= IntervalS 0.2 0.4
-        (one .*. IntervalS 0.2 0.4) @?= IntervalS 0.2 0.4
     ]
 
   , testGroup "DualS"

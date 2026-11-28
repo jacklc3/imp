@@ -167,10 +167,6 @@ tests = testGroup "Combinators"
           [ (0, (4/49, 3/13)), (1, (18/49, 6/13))
           , (2, (4/13, 27/49)), (3, (0, 0)) ]
           (marginal cappedFold)
-        assertMap "foldMN @3 symbolic"
-          [ (0, (4/49, 3/13)), (1, (18/49, 6/13))
-          , (2, (4/13, 27/49)), (3, (0, 0)) ]
-          (marginalSymbolic cappedFold)
 
     , testCase "foldMN @3: tag names join with a dot, one per step" $ do
         let (weights, prob) = optimizeProbability cappedFold (== 2) 200 0.1

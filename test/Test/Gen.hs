@@ -15,9 +15,9 @@ import Data.Word (Word64)
 import GHC.TypeLits (SomeSymbol(..), someSymbolVal)
 import Test.Tasty
 import Test.Tasty.HUnit
-import Test.Util (assertBounds, assertContains, assertNoFeasible)
+import Test.Util (assertBounds, assertNoFeasible, enumExpectation, enumMarginal, enumProbability,
+                  evalPoly)
 
-import Imp.Diagram.Compile (Compiled, compile)
 import Imp.DSL (Imp(..))
 import Imp.Inference
 
@@ -132,18 +132,20 @@ checkSeed prof seed = do
       score i = fromIntegral (scores !! i) :: Double
   case prog of
     SomeImp p -> case credalVertices p of
-      [] -> assertNoFeasible "sweep" (intervalExpectationSweep p score)
+      [] -> assertNoFeasible "sweep" (intervalExpectation p score)
       _  -> do
-        let oracle@(olo, ohi) = intervalExpectation p score
-        assertBounds "sweep" oracle (intervalExpectationSweep p score)
-        assertBounds "symbolic" oracle (intervalExpectationSymbolic p score)
-        assertContains "interval" oracle (intervalExpectationApprox p score)
-        assertBounds "sweep P" (intervalProbability p (== 0))
-          (intervalProbabilitySweep p (== 0))
+        let oracle@(olo, ohi) = enumExpectation p score
+        assertBounds "sweep" oracle (intervalExpectation p score)
+        assertBounds "sweep P" (enumProbability p (== 0))
+          (intervalProbability p (== 0))
+        let enum = enumMarginal p
+        mapM_ (\(v, b) -> assertBounds ("marginal " ++ show v) (enum Map.! v) b)
+              (Map.toList (marginal p))
         let (cLo, cHi) = sweepCorners (sweepExpectation p score)
-            c = compile p
-        assertCorner "lower" c score olo cLo
-        assertCorner "upper" c score ohi cHi
+        assertCorner "lower" p score olo cLo
+        assertCorner "upper" p score ohi cHi
+        assertPolyCorner "lower" p score olo cLo
+        assertPolyCorner "upper" p score ohi cHi
         -- Gradient iterates never leave the credal set.
         let (_, up) = optimizeExpectation p score 60 0.2
             (_, dn) = optimizeExpectation p score 60 (-0.2)
@@ -151,14 +153,24 @@ checkSeed prof seed = do
         ohi + 1e-6 >= up @? ("ascent " ++ show up ++ " above upper " ++ show ohi)
 
 -- | A reported corner must be feasible and attain the reported bound.
-assertCorner :: String -> Compiled Int -> (Int -> Double) -> Double
+assertCorner :: String -> Imp g Int -> (Int -> Double) -> Double
              -> Map.Map String Bool -> Assertion
-assertCorner side c score expected corner = case cornerMarginal c corner of
+assertCorner side p score expected corner = case cornerMarginal p corner of
   Nothing -> assertFailure (side ++ " corner is infeasible")
   Just d  ->
     let got = sum [ score v * pr | (v, pr) <- Map.toList d ]
     in abs (got - expected) < 1e-6 @?
          (side ++ " corner attains " ++ show got ++ ", not " ++ show expected)
+
+-- | The polynomials at a reported corner must attain the reported bound.
+assertPolyCorner :: String -> Imp g Int -> (Int -> Double) -> Double -> Map.Map String Bool
+                 -> Assertion
+assertPolyCorner side p score expected corner =
+  let (counts, total) = marginalPolynomials p
+      at = evalPoly ((\b -> if b then 1 else 0) <$> corner)
+      got = sum [ score v * at q | (v, q) <- Map.toList counts ] / at total
+  in abs (got - expected) < 1e-6 @?
+       (side ++ " polynomials give " ++ show got ++ ", not " ++ show expected)
 
 tests :: TestTree
 tests = testGroup "Differential"

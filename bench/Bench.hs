@@ -9,15 +9,13 @@ module Bench
 
 import Control.Monad (replicateM, when)
 import Data.List (sort)
+import qualified Data.Map.Strict as Map
 import Data.Time.Clock (getCurrentTime, diffUTCTime)
 import System.IO (hFlush, stdout)
 import System.Mem (performGC)
 
 import Imp.DSL (Imp)
-import Imp.Inference (intervalProbability, intervalProbabilityApprox)
-import Imp.Inference.Optimize (optimizeProbability)
-import Imp.Inference.Sweep (intervalProbabilitySweep)
-import Imp.Inference.Symbolic (intervalProbabilitySymbolic)
+import Imp.Inference (credalVertices, intervalProbability, optimizeProbability)
 
 -- | A single benchmark case.
 data BenchCase where
@@ -27,9 +25,7 @@ data BenchCase where
 data BenchResult = BenchResult
   { brN        :: Int
   , brExact    :: Maybe (Double, (Double, Double))
-  , brSymbolic :: Maybe (Double, (Double, Double))
   , brSweep    :: Maybe (Double, (Double, Double))
-  , brApprox   :: (Double, (Double, Double))
   , brGrad     :: (Double, (Double, Double))
   }
 
@@ -38,7 +34,6 @@ data BenchConfig = BenchConfig
   , bcGradSteps    :: Int        -- ^ gradient-descent step count
   , bcGradLR       :: Double     -- ^ gradient-descent learning rate
   , bcMaxExactN    :: Maybe Int  -- ^ skip exact enumeration when @N > this@
-  , bcMaxSymbolicN :: Maybe Int  -- ^ skip symbolic when @N > this@
   , bcMaxSweepN    :: Maybe Int  -- ^ skip the sweep when @N > this@
   , bcGradBounds   :: Bool       -- ^ run gradient in both directions
   , bcGcBetween    :: Bool       -- ^ 'performGC' before each timed rep
@@ -53,7 +48,6 @@ defaultConfig = BenchConfig
   , bcGradSteps    = 30
   , bcGradLR       = 0.3
   , bcMaxExactN    = Just 20
-  , bcMaxSymbolicN = Just 20
   , bcMaxSweepN    = Nothing
   , bcGradBounds   = True
   , bcGcBetween    = True
@@ -80,17 +74,20 @@ runBench cfg (BenchCase n prog predicate) = do
       timeMaybe sel compute
         | skip sel  = return Nothing
         | otherwise = Just <$> timeFresh cfg compute
-  tExact    <- timeMaybe bcMaxExactN (\() -> intervalProbability prog predicate)
-  tSymbolic <- timeMaybe bcMaxSymbolicN
-                 (\() -> intervalProbabilitySymbolic prog predicate)
-  tSweep    <- timeMaybe bcMaxSweepN (\() -> intervalProbabilitySweep prog predicate)
-  tApprox   <- timeFresh cfg (\() -> intervalProbabilityApprox prog predicate)
+  tExact    <- timeMaybe bcMaxExactN (\() -> enumProbability prog predicate)
+  tSweep    <- timeMaybe bcMaxSweepN (\() -> intervalProbability prog predicate)
   tGrad     <- timeFresh cfg $ \() ->
     if bcGradBounds cfg
       then gradientBounds steps lr prog predicate
       else let (_, v) = optimizeProbability prog predicate steps lr
            in (v, v)
-  return (BenchResult n tExact tSymbolic tSweep tApprox tGrad)
+  return (BenchResult n tExact tSweep tGrad)
+
+-- | Exact bounds by enumerating the credal set's vertices.
+enumProbability :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)
+enumProbability prog predicate =
+  let ps = [ sum [ p | (v, p) <- Map.toList d, predicate v ] | d <- credalVertices prog ]
+  in (minimum ps, maximum ps)
 
 -- | Gradient-descent bounds.
 gradientBounds :: Ord a => Int -> Double -> Imp g a -> (a -> Bool) -> (Double, Double)
@@ -146,9 +143,7 @@ emitCsvRow r = do
         _                -> Nothing
       row name = putStrLn . rowFor (brN r) reference name
   row "exact"    (brExact r)
-  row "symbolic" (brSymbolic r)
   row "sweep"    (brSweep r)
-  row "interval" (Just (brApprox r))
   row "gradient" (Just (brGrad r))
   hFlush stdout
 

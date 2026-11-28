@@ -20,7 +20,7 @@ import qualified Data.Vector as V
 
 import Imp.Diagram (unVarLabel)
 import Imp.Diagram.Compile (Compiled(..), compile)
-import Imp.Diagram.WMC (Weight(..), wmcMarginal)
+import Imp.Diagram.WMC (Weight(..), wmc)
 import Imp.DSL (Imp)
 import Imp.Semiring
 
@@ -64,7 +64,7 @@ optimizeExpectation prog score steps lr =
                                          , Knight i <- [cWeights c IntMap.! unVarLabel vl] ]
       params0 = V.replicate (Map.size knights) 0.5
       go n params = do
-        let counts = wmcMarginal (dualWeights params) (cManager c) (cWeights c) (cRoot c)
+        let counts = wmc (dualWeights params) (cManager c) (cWeights c) (cRoot c)
             aggr   = sumS [ dualConst (score (cOutcomes c Map.! i)) .*. count
                           | (i, count) <- Map.toList counts ]
         DualS e de <- dualDiv aggr (sumS (Map.elems counts))

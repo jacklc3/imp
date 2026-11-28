@@ -4,7 +4,6 @@
 module Imp.Diagram.Compile
   ( Compiled(..)
   , compile
-  , knightWidths
   ) where
 
 import Control.Monad.Reader
@@ -59,13 +58,6 @@ compile prog =
               , cKnights  = fst <$> csKnights st
               , cOutcomes = outcomes
               }
-
--- | The number of reachable nodes testing each Knightian variable.
-knightWidths :: Compiled a -> Map String Int
-knightWidths c = (\vl -> Map.findWithDefault 0 vl counts) <$> cKnights c
-  where
-    counts = IntMap.foldl' (\acc node -> Map.insertWith (+) (addVar node) 1 acc)
-                           Map.empty (reachable (cManager c) (cRoot c))
 
 -- | Lift an ADD-manager action into the compile monad.
 liftADDM :: ADDM a -> CompileM a

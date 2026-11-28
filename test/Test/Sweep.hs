@@ -15,12 +15,13 @@ import GHC.TypeLits (SomeSymbol(..), someSymbolVal)
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Gen (SomeImp(..), someBranch, ellsbergN)
-import Test.Util (assertBounds, assertNoFeasible, roundDist)
+import Test.Util (assertBounds, assertNoFeasible, enumExpectation, enumMarginal, enumProbability,
+                  roundDist)
 
 import qualified Imp.DSL as Imp
 import Imp.DSL (Imp(..), flip, knight, observe)
-import Imp.Diagram.Compile (Compiled(..), compile, knightWidths)
-import Imp.Diagram.WMC (Weight(..), wmcMarginal)
+import Imp.Diagram.Compile (Compiled(..), compile)
+import Imp.Diagram.WMC (Weight(..), wmc)
 import Imp.Inference
 import Imp.Semiring
 import Imp.Examples.Ellsberg as E
@@ -75,23 +76,31 @@ allCorners names = map (Map.fromList . zip names) (mapM (const [False, True]) na
 assertJoint :: (Ord a, Show a) => Imp g a -> Assertion
 assertJoint prog = do
   let c = compile prog
-      dists = mapMaybe (cornerMarginal c) (allCorners (Map.keys (cKnights c)))
+      dists = mapMaybe (cornerMarginal prog) (allCorners (Map.keys (cKnights c)))
   L.sort (map roundDist dists) @?= L.sort (map roundDist (credalVertices prog))
 
 -- | Sweep bounds must match enumeration.
 agreeSweep :: Ord a => String -> Imp g a -> (a -> Double) -> Assertion
 agreeSweep label prog score =
-  assertBounds label (intervalExpectation prog score)
-                     (intervalExpectationSweep prog score)
+  assertBounds label (enumExpectation prog score)
+                     (intervalExpectation prog score)
+
+-- | Sweep per-value bounds must match enumeration.
+agreeMarginal :: (Ord a, Show a) => String -> Imp g a -> Assertion
+agreeMarginal label prog = do
+  let enum = enumMarginal prog
+      swept = marginal prog
+  Map.keys swept @?= Map.keys enum
+  mapM_ (\(v, (e, s)) -> assertBounds (label ++ " " ++ show v) e s)
+        (Map.toList (Map.intersectionWith (,) enum swept))
 
 -- | The corners returned by the sweep must denote real credal vertices.
 assertCornersAreVertices :: (Ord a, Show a) => String -> Imp g a -> (a -> Double)
                          -> Assertion
 assertCornersAreVertices label prog score = do
-  let c = compile prog
-      (cLo, cHi) = sweepCorners (sweepExpectation prog score)
+  let (cLo, cHi) = sweepCorners (sweepExpectation prog score)
       verts = map roundDist (credalVertices prog)
-      check side corner = case cornerMarginal c corner of
+      check side corner = case cornerMarginal prog corner of
         Nothing -> assertFailure (label ++ " " ++ side ++ ": infeasible corner")
         Just d  -> roundDist d `elem` verts @?
                      (label ++ " " ++ side ++ ": corner is not a credal vertex")
@@ -106,7 +115,7 @@ assertCornersAreVertices label prog score = do
 widthsOf :: Ord a => Imp g a -> IO String
 widthsOf prog =
   pure (unwords [ k ++ "=" ++ show w ++ (if w > 1 then "*" else "")
-                | (k, w) <- Map.toList (knightWidths (compile prog)) ])
+                | (k, w) <- Map.toList (knightWidths prog) ])
 
 -- ---------------------------------------------------------------------------
 -- Independent cross-check: Dinkelbach on the symbolic polynomials
@@ -120,7 +129,7 @@ polyDinkelbach prog score =
         Prob p   -> (PolyS (Map.singleton 0 (1 - p)), PolyS (Map.singleton 0 p))
         Knight i -> ( PolyS (Map.singleton (bit (2 * i)) 1)
                     , PolyS (Map.singleton (bit (2 * i + 1)) 1) )
-      counts = wmcMarginal polyW (cManager c) (cWeights c) (cRoot c)
+      counts = wmc polyW (cManager c) (cWeights c) (cRoot c)
       num = sumS [ PolyS (Map.singleton 0 (score (cOutcomes c Map.! i))) .*. p
                  | (i, p) <- Map.toList counts ]
       den = sumS (Map.elems counts)
@@ -160,34 +169,34 @@ tests = testGroup "Sweep"
 
   , testGroup "Knightian widths"
     [ testCase "shared names widen: dependent" $
-        knightWidths (compile K.dependent) @?= Map.fromList [("a1", 2)]
+        knightWidths K.dependent @?= Map.fromList [("a1", 2)]
 
     , testCase "distinct names stay width 1: independent" $
-        knightWidths (compile K.independent)
+        knightWidths K.independent
           @?= Map.fromList [("a1", 1), ("a2", 1)]
 
     , testCase "ellsberg" $
-        knightWidths (compile E.ellsberg) @?= Map.fromList [("split", 1)]
+        knightWidths E.ellsberg @?= Map.fromList [("split", 1)]
 
     , testCase "montyHall: an irrelevant variable has width 0" $
-        knightWidths (compile MH.montyHall) @?= Map.fromList [("host_bias", 0)]
+        knightWidths MH.montyHall @?= Map.fromList [("host_bias", 0)]
 
     , testCase "twoChild" $
-        knightWidths (compile TC.twoChild) @?= Map.fromList [("alien", 2)]
+        knightWidths TC.twoChild @?= Map.fromList [("alien", 2)]
 
     , testCase "simpleRobot3 widths grow along the chain" $
-        knightWidths (compile IMDP.simpleRobot3)
+        knightWidths IMDP.simpleRobot3
           @?= Map.fromList [("move1", 1), ("move2", 2), ("move3", 3)]
 
     -- move2.b only matters from position 1, which one prefix reaches.
     , testCase "complexRobot" $
-        knightWidths (compile IMDP.complexRobot)
+        knightWidths IMDP.complexRobot
           @?= Map.fromList
                 [("move1.b", 1), ("move1.f", 1), ("move2.b", 1), ("move2.f", 3)]
 
     , testCase "the stick-break chain is all width 1" $
         case ellsbergN 12 of
-          SomeImp p -> Map.elems (knightWidths (compile p))
+          SomeImp p -> Map.elems (knightWidths p)
                          @?= replicate 10 1
 
     , testGroup "measured, for the record"
@@ -207,28 +216,20 @@ tests = testGroup "Sweep"
 
   , testGroup "Exact bounds"
     [ testCase "dependent: E[score] = [0, 0] exactly" $ do
-        assertBounds "enumeration" (0, 0) (intervalExpectation K.dependent depScore)
-        assertBounds "sweep" (0, 0) (intervalExpectationSweep K.dependent depScore)
-
-    -- The per-value boxes lose the correlation between Green and Blue.
-    , testCase "dependent: the interval approximation is loose here" $
-        assertBounds "approx" (-5, 5) (intervalExpectationApprox K.dependent depScore)
-
-    , testCase "dependent: branch and bound reports one wide variable" $ do
-        let stats = sweepStats (sweepExpectation K.dependent depScore)
-        statWide stats @?= ["a1"]
+        assertBounds "enumeration" (0, 0) (enumExpectation K.dependent depScore)
+        assertBounds "sweep" (0, 0) (intervalExpectation K.dependent depScore)
 
     , testCase "twoChild: P(both boys) = [0, 1/2]" $
-        assertBounds "sweep" (0, 0.5) (intervalProbabilitySweep TC.twoChild id)
+        assertBounds "sweep" (0, 0.5) (intervalProbability TC.twoChild id)
 
     , testCase "montyHall: P(switch wins) = [2/3, 2/3]" $
-        assertBounds "sweep" (2/3, 2/3) (intervalProbabilitySweep MH.montyHall id)
+        assertBounds "sweep" (2/3, 2/3) (intervalProbability MH.montyHall id)
 
     , testCase "complexRobot: min expected road-crossing score is 4.5" $ do
         assertBounds "enumeration" (4.5, 6.832)
-          (intervalExpectation IMDP.complexRobot crossScore)
+          (enumExpectation IMDP.complexRobot crossScore)
         assertBounds "sweep" (4.5, 6.832)
-          (intervalExpectationSweep IMDP.complexRobot crossScore)
+          (intervalExpectation IMDP.complexRobot crossScore)
 
     , testCase "agrees with enumeration on the example models" $ do
         agreeSweep "simpleRobot" IMDP.simpleRobot reward
@@ -240,21 +241,30 @@ tests = testGroup "Sweep"
         agreeSweep "ellsberg" E.ellsberg (\b -> if b == E.Red then 1.0 else 0.0)
         agreeSweep "observedOr" observedOr (\b -> if b then 3.0 else -1.0)
 
+    , testCase "per-value bounds agree with enumeration" $ do
+        agreeMarginal "dependent" K.dependent
+        agreeMarginal "ellsberg" E.ellsberg
+        agreeMarginal "montyHall" MH.montyHall
+        agreeMarginal "twoChild" TC.twoChild
+        agreeMarginal "complexRobot" IMDP.complexRobot
+        agreeMarginal "polytope2" P.polytope2
+        agreeMarginal "observedOr" observedOr
+
     , testCase "n-way Ellsberg, N = 2..12" $
         mapM_ (\n -> case ellsbergN n of
           SomeImp p -> do
             let score i = fromIntegral i :: Double
             assertBounds ("E, N = " ++ show n)
-              (intervalExpectation p score) (intervalExpectationSweep p score)
+              (enumExpectation p score) (intervalExpectation p score)
             assertBounds ("P, N = " ++ show n)
-              (intervalProbability p (== (n - 1)))
-              (intervalProbabilitySweep p (== (n - 1))))
+              (enumProbability p (== (n - 1)))
+              (intervalProbability p (== (n - 1))))
           [2 .. 12 :: Int]
 
     , testCase "rare-fault evidence keeps its feasible corner" $
         case rareFaultChain of
-          SomeImp p -> assertBounds "sweep" (intervalProbability p (== 1))
-                         (intervalProbabilitySweep p (== 1))
+          SomeImp p -> assertBounds "sweep" (enumProbability p (== 1))
+                         (intervalProbability p (== 1))
 
     , testCase "the achieving corners are credal vertices" $ do
         assertCornersAreVertices "polytope2" P.polytope2
@@ -267,24 +277,25 @@ tests = testGroup "Sweep"
   , testGroup "Dinkelbach on the symbolic polynomials agrees"
     [ testCase "twoChild" $
         assertBounds "twoChild" (polyDinkelbach TC.twoChild (bool 0 1))
-          (intervalProbabilitySweep TC.twoChild id)
+          (intervalProbability TC.twoChild id)
     , testCase "observedOr" $
         assertBounds "observedOr"
           (polyDinkelbach observedOr (\b -> if b then 3.0 else -1.0))
-          (intervalExpectationSweep observedOr (\b -> if b then 3.0 else -1.0))
+          (intervalExpectation observedOr (\b -> if b then 3.0 else -1.0))
     , testCase "dependent" $
         assertBounds "dependent" (polyDinkelbach K.dependent depScore)
-          (intervalExpectationSweep K.dependent depScore)
+          (intervalExpectation K.dependent depScore)
     , testCase "complexRobot" $
         assertBounds "complexRobot" (polyDinkelbach IMDP.complexRobot reward)
-          (intervalExpectationSweep IMDP.complexRobot reward)
+          (intervalExpectation IMDP.complexRobot reward)
     ]
 
   , testGroup "Empty credal set"
     [ testCase "the sweep throws like the other backends" $ do
-        assertNoFeasible "intervalExpectationSweep"
-          (intervalExpectationSweep infeasible (bool 0 1))
-        assertNoFeasible "intervalProbabilitySweep"
-          (intervalProbabilitySweep infeasible id)
+        assertNoFeasible "intervalExpectation"
+          (intervalExpectation infeasible (bool 0 1))
+        assertNoFeasible "intervalProbability"
+          (intervalProbability infeasible id)
+        assertNoFeasible "marginal" (marginal infeasible)
     ]
   ]

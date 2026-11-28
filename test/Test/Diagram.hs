@@ -21,9 +21,9 @@ probF w = case w of
   Prob p   -> (ProbS (1 - p), ProbS p)
   Knight _ -> error "probF: not used in these tests"
 
--- | Indicator of one terminal.
-is :: Terminal -> Terminal -> ProbS
-is t t' = if t == t' then one else zero
+-- | Outcome masses as plain doubles.
+masses :: ADDManager -> IntMap Weight -> ADD -> Map.Map Int Double
+masses mgr weights d = unProb <$> wmc probF mgr weights d
 
 -- | Run a manager action from an empty manager.
 runADD :: ADDM a -> a
@@ -63,7 +63,7 @@ tests = testGroup "ADD"
           return (d1 == d2, n)) @?= (True, 1)
     ]
 
-  , testGroup "Substitute and collapse"
+  , testGroup "Substitute"
     [ testCase "substitute grafts a diagram over a terminal" $ do
         let ((top, inner, grafted), mgr) = runState (do
               (d1, _) <- choice (Outcome 0) (Outcome 1)
@@ -86,17 +86,6 @@ tests = testGroup "ADD"
           substitute (IntMap.fromList [ (0, ADDTerm (Outcome 7))
                                       , (1, ADDTerm (Outcome 7)) ]) d)
           @?= ADDTerm (Outcome 7)
-
-    , testCase "collapse merges terminals and re-reduces" $
-        runADD (do
-          (d, _) <- choice (Outcome 0) (Outcome 1)
-          collapse (const (Outcome 0)) d) @?= ADDTerm (Outcome 0)
-
-    , testCase "a collapse separating terminals preserves the node" $
-        runADD (do
-          (d, _) <- choice (Outcome 0) (Outcome 1)
-          d' <- collapse id d
-          return (d == d')) @? "identity collapse is identity"
     ]
 
   , testGroup "Reachability"
@@ -113,15 +102,13 @@ tests = testGroup "ADD"
     ]
 
   , testGroup "WMC"
-    [ testCase "terminals take their interpretation" $ do
-        unProb (wmc probF (is (Outcome 3)) emptyManager IntMap.empty
-                  (ADDTerm (Outcome 3))) @?= 1.0
-        unProb (wmc probF (is (Outcome 3)) emptyManager IntMap.empty
-                  (ADDTerm Reject)) @?= 0.0
+    [ testCase "an outcome terminal has mass one, Reject none" $ do
+        masses emptyManager IntMap.empty (ADDTerm (Outcome 3)) @?= Map.fromList [(3, 1.0)]
+        masses emptyManager IntMap.empty (ADDTerm Reject) @?= Map.empty
 
     , testCase "single variable" $ do
         let ((d, vl), mgr) = runState (choice Reject (Outcome 0)) emptyManager
-        unProb (wmc probF (is (Outcome 0)) mgr (probsOf [(vl, 0.7)]) d) @?= 0.7
+        masses mgr (probsOf [(vl, 0.7)]) d @?= Map.fromList [(0, 0.7)]
 
     , testCase "two stacked variables multiply" $ do
         let ((d, l1, l2), mgr) = runState (do
@@ -129,28 +116,15 @@ tests = testGroup "ADD"
               la <- newVar
               outer <- mkNode (ADDNode la (ADDTerm Reject) inner)
               return (outer, la, lb)) emptyManager
-        unProb (wmc probF (is (Outcome 0)) mgr (probsOf [(l1, 0.5), (l2, 0.5)]) d)
-          @?= 0.25
+        masses mgr (probsOf [(l1, 0.5), (l2, 0.5)]) d @?= Map.fromList [(0, 0.25)]
 
-    , testCase "wmcBatch shares memo across roots" $ do
-        let ((roots, l1, l2), mgr) = runState (do
-              (inner, lb) <- choice Reject (Outcome 0)
-              la <- newVar
-              outer <- mkNode (ADDNode la (ADDTerm Reject) inner)
-              return ([inner, outer], la, lb)) emptyManager
-        map unProb (wmcBatch probF (is (Outcome 0)) mgr
-                      (probsOf [(l1, 0.5), (l2, 0.25)]) roots)
-          @?= [0.25, 0.125]
-
-    , testCase "wmcMarginal agrees with per-outcome wmc" $ do
+    , testCase "every outcome is counted in one pass" $ do
         let ((d, l1, l2), mgr) = runState (do
               (inner, lb) <- choice (Outcome 1) (Outcome 2)
               la <- newVar
               outer <- mkNode (ADDNode la (ADDTerm (Outcome 0)) inner)
               return (outer, la, lb)) emptyManager
-            weights = probsOf [(l1, 0.5), (l2, 0.25)]
-        Map.map unProb (wmcMarginal probF mgr weights d)
-          @?= Map.fromList [ (i, unProb (wmc probF (is (Outcome i)) mgr weights d))
-                           | i <- [0, 1, 2] ]
+        masses mgr (probsOf [(l1, 0.5), (l2, 0.25)]) d
+          @?= Map.fromList [(0, 0.5), (1, 0.375), (2, 0.125)]
     ]
   ]

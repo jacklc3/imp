@@ -9,7 +9,6 @@ module Imp.Diagram.Builder
   , mkNode
     -- ADD operations.
   , substitute
-  , collapse
   , reachable
   ) where
 
@@ -66,10 +65,6 @@ substitute :: IntMap ADD -> ADD -> ADDM ADD
 substitute subs = rebuild $ \t -> case t of
   Outcome i -> subs IntMap.! i
   Reject    -> ADDTerm Reject
-
--- | Relabel terminals and re-reduce.
-collapse :: (Terminal -> Terminal) -> ADD -> ADDM ADD
-collapse f = rebuild (ADDTerm . f)
 
 -- | Rebuild an ADD bottom-up from a terminal replacement.
 rebuild :: (Terminal -> ADD) -> ADD -> ADDM ADD

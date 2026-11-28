@@ -203,10 +203,7 @@ tests = testGroup "Examples"
           [ (IMDP.P0, (0.04, 0.3)), (IMDP.P1, (0.288, 0.5)), (IMDP.P2, (0.25, 0.64)) ]
           (marginal IMDP.complexRobot)
 
-    , testCase "complexRobot: P(reach goal) = [0.25, 0.64]" $ do
-        assertBounds "enumeration" (0.25, 0.64)
-          (intervalProbability IMDP.complexRobot (== IMDP.P2))
-        assertBounds "symbolic" (0.25, 0.64)
-          (intervalProbabilitySymbolic IMDP.complexRobot (== IMDP.P2))
+    , testCase "complexRobot: P(reach goal) = [0.25, 0.64]" $
+        assertBounds "P" (0.25, 0.64) (intervalProbability IMDP.complexRobot (== IMDP.P2))
     ]
   ]

@@ -4,14 +4,15 @@
 module Test.Inference (tests) where
 
 import Prelude hiding (return, (>>=), (>>), flip)
+import Control.Monad (forM_)
 import qualified Data.Map.Strict as Map
 import Test.Tasty
 import Test.Tasty.HUnit
-import Test.Util (assertApprox, assertBounds, assertContains, assertDist, assertMap,
-                  assertNoFeasible)
+import Test.Util (assertApprox, assertBounds, assertDist, assertMap, assertNoFeasible, evalPoly)
 import qualified Imp.DSL as Imp
 import Imp.DSL (Imp, flip, knight, observe)
 import Imp.DSL.Combinators (GenNames, knightN)
+import Imp.Diagram.Compile (Compiled(..), compile)
 import Imp.Inference
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
@@ -68,20 +69,23 @@ infeasible = Imp.do
 reward :: Position -> Double
 reward v = case v of IMDP.P2 -> 10; IMDP.P1 -> -1; _ -> 0
 
--- | Mixed-sign score over the three-way polytope.
-mixedScore :: P.Three -> Double
-mixedScore v = case v of P.Red -> 2.0; P.Green -> -1.0; P.Blue -> 0.5
+-- | At every corner, the polynomials give enumeration's distribution, and the
+--   evidence polynomial vanishes where the corner is infeasible.
+agree :: (Ord a, Show a) => String -> Imp g a -> Assertion
+agree label prog = do
+  let c = compile prog
+      (counts, total) = marginalPolynomials prog
+      names = Map.keys (cKnights c)
+  forM_ (map (Map.fromList . zip names) (mapM (const [False, True]) names)) $ \corner -> do
+    let at = evalPoly ((\b -> if b then 1 else 0) <$> corner)
+        tag = label ++ " " ++ show (Map.toList corner)
+    case cornerMarginal prog corner of
+      Nothing -> assertApprox (tag ++ " evidence") 0 (at total)
+      Just d  -> assertDist tag (Map.toList d) ((/ at total) . at <$> counts)
 
--- | Enumerate and Symbolic must agree on both marginals and expectations.
-agree :: (Ord a, Show a) => String -> Imp g a -> (a -> Double) -> Assertion
-agree label prog score = do
-  let enum = marginal prog
-      sym  = marginalSymbolic prog
-  Map.keys sym @?= Map.keys enum
-  mapM_ (\(v, (e, s)) -> assertBounds (label ++ " marginal " ++ show v) e s)
-        (Map.toList (Map.intersectionWith (,) enum sym))
-  assertBounds (label ++ " expectation")
-    (intervalExpectation prog score) (intervalExpectationSymbolic prog score)
+-- | Assert a polynomial's coefficients, by the branches of each monomial.
+assertPoly :: String -> [([(String, Bool)], Double)] -> Polynomial -> Assertion
+assertPoly label expected = assertDist label [ (Map.fromList m, x) | (m, x) <- expected ]
 
 tests :: TestTree
 tests = testGroup "Inference"
@@ -96,7 +100,7 @@ tests = testGroup "Inference"
         assertDist "and" [(False, 0.75), (True, 0.25)] (preciseMarginal andCoins)
     ]
 
-  , testGroup "Exact enumeration"
+  , testGroup "Exact bounds"
     [ testCase "no Knightian vars: bounds collapse to a point" $ do
         assertBounds "P(flip 0.5)" (0.5, 0.5) (intervalProbability (flip 0.5) id)
         assertBounds "P(flip 0.7)" (0.7, 0.7) (intervalProbability (flip 0.7) id)
@@ -117,119 +121,45 @@ tests = testGroup "Inference"
         assertBounds "P" (0.5, 1.0) (intervalProbability observedOr id)
     ]
 
-  , testGroup "Interval approximation"
-    [ testCase "exact when each Knightian var is read once" $
-        assertMap "marginalApprox" [(False, (1/3, 1/3)), (True, (2/3, 2/3))]
-          (marginalApprox MH.montyHall)
-
-    , testCase "exact when the Knightian name is shared" $
-        assertMap "marginalApprox"
-          [ (K.Red, (0.0, 1.0)), (K.Green, (0.0, 0.5)), (K.Blue, (0.0, 0.5)) ]
-          (marginalApprox K.dependent)
-
-    , testCase "loose but sound on simpleRobot" $ do
-        assertMap "marginalApprox"
-          [ (IMDP.P0, (0.0, 0.25)), (IMDP.P1, (0.0, 1.0)), (IMDP.P2, (0.0, 1.0)) ]
-          (marginalApprox IMDP.simpleRobot)
-        containsExact "simpleRobot" (marginal IMDP.simpleRobot)
-                      (marginalApprox IMDP.simpleRobot)
-
-    , testCase "contains the exact marginal" $ do
-        containsExact "complexRobot" (marginal IMDP.complexRobot)
-                      (marginalApprox IMDP.complexRobot)
-        containsExact "polytope2" (marginal P.polytope2) (marginalApprox P.polytope2)
-        containsExact "twoChild" (marginal TC.twoChild) (marginalApprox TC.twoChild)
-
-    , testCase "contains the exact probability under conditioning" $ do
-        assertContains "observedKnight" (intervalProbability observedKnight id)
-                       (intervalProbabilityApprox observedKnight id)
-        assertContains "observedOr" (intervalProbability observedOr id)
-                       (intervalProbabilityApprox observedOr id)
-        assertContains "twoChild" (intervalProbability TC.twoChild id)
-                       (intervalProbabilityApprox TC.twoChild id)
-
-    , testCase "contains the exact expectation" $ do
-        assertContains "complexRobot" (intervalExpectation IMDP.complexRobot reward)
-                       (intervalExpectationApprox IMDP.complexRobot reward)
-        assertContains "observedOr"
-          (intervalExpectation observedOr (\b -> if b then 3.0 else -1.0))
-          (intervalExpectationApprox observedOr (\b -> if b then 3.0 else -1.0))
-
-    , testCase "a value with no remaining mass drops out of the score range" $ do
-        assertBounds "positive on True" (3.0, 3.0)
-          (intervalExpectationApprox observedKnight (\b -> if b then 3.0 else -1.0))
-        assertBounds "negative on True" (-1.0, -1.0)
-          (intervalExpectationApprox observedKnight (\b -> if b then -1.0 else 3.0))
-
-    , testCase "the score range clamps a sum of loose per-value boxes" $ do
-        -- The P0/P1 boxes sum past the extreme score; the clamp pulls it back.
-        assertBounds "two negatives" (-1.0, 0.0)
-          (intervalExpectationApprox IMDP.simpleRobot
-             (\v -> case v of IMDP.P2 -> 0; _ -> -1))
-        assertBounds "two positives" (0.0, 1.0)
-          (intervalExpectationApprox IMDP.simpleRobot
-             (\v -> case v of IMDP.P2 -> 0; _ -> 1))
-
-    , testCase "no Knightian vars: expectation is exact" $
-        assertBounds "E" (6.0, 6.0)
-          (intervalExpectationApprox (flip 0.6) (\b -> if b then 10.0 else 0.0))
-
-    , testCase "a predicate no world satisfies" $ do
-        assertBounds "const True" (1.0, 1.0)
-          (intervalProbabilityApprox (flip 0.5) (const True))
-        assertBounds "const False" (0.0, 0.0)
-          (intervalProbabilityApprox (flip 0.5) (const False))
-    ]
-
   , testGroup "Symbolic"
-    [ testCase "no Knightian: P(True) = [0.7, 0.7]" $
-        assertBounds "P" (0.7, 0.7) (intervalProbabilitySymbolic (flip 0.7) id)
+    [ testCase "no Knightian: constant polynomials" $ do
+        let (counts, total) = marginalPolynomials (flip 0.7)
+        assertPoly "True" [([], 0.7)] (counts Map.! True)
+        assertPoly "False" [([], 0.3)] (counts Map.! False)
+        assertPoly "evidence" [([], 1)] total
 
-    , testCase "dependent P(Green) = [0, 0.5]" $
-        assertBounds "P" (0.0, 0.5) (intervalProbabilitySymbolic K.dependent (== K.Green))
+    , testCase "ellsberg: Black = 2/3 split, Yellow = 2/3 (1 - split)" $ do
+        let (counts, total) = marginalPolynomials E.ellsberg
+        assertPoly "Red" [([], 1/3)] (counts Map.! E.Red)
+        assertPoly "Black" [([("split", True)], 2/3)] (counts Map.! E.Black)
+        assertPoly "Yellow" [([("split", False)], 2/3)] (counts Map.! E.Yellow)
+        assertPoly "evidence"
+          [([], 1/3), ([("split", False)], 2/3), ([("split", True)], 2/3)] total
 
-    , testCase "ellsberg P(Red) = [1/3, 1/3], P(Black) = [0, 2/3]" $ do
-        assertBounds "Red" (1/3, 1/3) (intervalProbabilitySymbolic E.ellsberg (== E.Red))
-        assertBounds "Black" (0, 2/3) (intervalProbabilitySymbolic E.ellsberg (== E.Black))
+    , testCase "dependent: one shared parameter" $ do
+        let (counts, _) = marginalPolynomials K.dependent
+        assertPoly "Red" [([("a1", True)], 1)] (counts Map.! K.Red)
+        assertPoly "Green" [([("a1", False)], 0.5)] (counts Map.! K.Green)
 
-    , testCase "montyHall: P(switch wins) = [2/3, 2/3]" $
-        assertBounds "P" (2/3, 2/3) (intervalProbabilitySymbolic MH.montyHall id)
+    , testCase "montyHall: the host bias drops out" $ do
+        let (counts, _) = marginalPolynomials MH.montyHall
+        assertPoly "switch wins" [([], 2/3)] (counts Map.! True)
 
-    , testCase "polytope P(R) = [0.2, 0.8]" $
-        assertBounds "P" (0.2, 0.8) (intervalProbabilitySymbolic P.polytope (== P.Red))
-
-    , testCase "expectation: ellsberg E[bet Red] = [1/3, 1/3]" $
-        assertBounds "E" (1/3, 1/3)
-          (intervalExpectationSymbolic E.ellsberg (\b -> if b == E.Red then 1.0 else 0.0))
-
-    , testCase "expectation: no Knightian is exact" $
-        assertBounds "E" (6.0, 6.0)
-          (intervalExpectationSymbolic (flip 0.6) (\b -> if b then 10.0 else 0.0))
-
-    , testCase "at least as tight as the interval approximation" $ do
-        assertContains "ellsberg Black" (intervalProbabilitySymbolic E.ellsberg (== E.Black))
-                       (intervalProbabilityApprox E.ellsberg (== E.Black))
-        assertContains "polytope2 Red" (intervalProbabilitySymbolic P.polytope2 (== P.Red))
-                       (intervalProbabilityApprox P.polytope2 (== P.Red))
+    , testCase "twoChild: the evidence polynomial depends on the parameter" $ do
+        let (counts, total) = marginalPolynomials TC.twoChild
+        assertPoly "both boys" [([("alien", True)], 0.5)] (counts Map.! True)
+        assertPoly "evidence" [([("alien", False)], 0.5), ([("alien", True)], 1)] total
     ]
 
-  , testGroup "Enumeration and Symbolic agree"
+  , testGroup "Polynomials match enumeration at every corner"
     [ testCase "dependent" $ agree "dependent" K.dependent
-        (\v -> case v of K.Red -> 1.0; K.Green -> 0.5; K.Blue -> 0.0)
-    , testCase "complexRobot (mixed-sign reward)" $
-        agree "complexRobot" IMDP.complexRobot reward
-    , testCase "polytope2 (mixed-sign score)" $
-        agree "polytope2" P.polytope2 mixedScore
-    , testCase "montyHall" $
-        agree "montyHall" MH.montyHall (\b -> if b then 1.0 else 0.0)
-    , testCase "twoChild (observe)" $
-        agree "twoChild" TC.twoChild (\b -> if b then 3.0 else -1.0)
-    , testCase "observedKnight (an infeasible corner)" $
-        agree "observedKnight" observedKnight (\b -> if b then 1.0 else 0.0)
-    , testCase "observedOr (non-constant denominator)" $
-        agree "observedOr" observedOr (\b -> if b then 3.0 else -1.0)
-    , testCase "rareFault (a feasible corner with tiny evidence)" $
-        agree "rareFault" rareFault (\b -> if b then 1.0 else 0.0)
+    , testCase "complexRobot" $ agree "complexRobot" IMDP.complexRobot
+    , testCase "polytope2" $ agree "polytope2" P.polytope2
+    , testCase "montyHall" $ agree "montyHall" MH.montyHall
+    , testCase "twoChild (observe)" $ agree "twoChild" TC.twoChild
+    , testCase "observedKnight (an infeasible corner)" $ agree "observedKnight" observedKnight
+    , testCase "observedOr (non-constant denominator)" $ agree "observedOr" observedOr
+    , testCase "rareFault (a feasible corner with tiny evidence)" $ agree "rareFault" rareFault
     ]
 
   , testGroup "Gradient optimization"
@@ -291,32 +221,18 @@ tests = testGroup "Inference"
     [ testCase "credalVertices is empty rather than an error" $
         credalVertices infeasible @?= []
 
+    , testCase "the evidence polynomial is zero rather than an error" $
+        snd (marginalPolynomials infeasible) @?= Map.empty
+
     , testCase "every bound-producing entry point throws" $ do
         assertNoFeasible "preciseMarginal" (preciseMarginal infeasible)
         assertNoFeasible "marginal" (marginal infeasible)
         assertNoFeasible "intervalProbability" (intervalProbability infeasible id)
         assertNoFeasible "intervalExpectation"
           (intervalExpectation infeasible (\b -> if b then 1 else 0))
-        assertNoFeasible "marginalApprox" (marginalApprox infeasible)
-        assertNoFeasible "intervalProbabilityApprox" (intervalProbabilityApprox infeasible id)
-        assertNoFeasible "intervalExpectationApprox"
-          (intervalExpectationApprox infeasible (\b -> if b then 1 else 0))
-        assertNoFeasible "marginalSymbolic" (marginalSymbolic infeasible)
-        assertNoFeasible "intervalProbabilitySymbolic"
-          (intervalProbabilitySymbolic infeasible id)
-        assertNoFeasible "intervalExpectationSymbolic"
-          (intervalExpectationSymbolic infeasible (\b -> if b then 1 else 0))
         assertNoFeasible "optimizeProbability" (optimizeProbability infeasible id 100 0.1)
         assertNoFeasible "optimizeExpectation"
           (optimizeExpectation infeasible (\b -> if b then 1 else 0) 100 0.1)
     ]
   ]
 
--- | Assert that the approximate bounds contain the exact ones.
-containsExact :: (Ord a, Show a)
-              => String -> Map.Map a (Double, Double) -> Map.Map a (Double, Double)
-              -> Assertion
-containsExact label exact approx = do
-  Map.keys approx @?= Map.keys exact
-  mapM_ (\(v, (e, a)) -> assertContains (label ++ " " ++ show v) e a)
-        (Map.toList (Map.intersectionWith (,) exact approx))

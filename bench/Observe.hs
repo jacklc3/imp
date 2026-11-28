@@ -71,7 +71,6 @@ observeConfig = defaultConfig
   , bcGradSteps    = 20
   , bcGradLR       = 0.2
   , bcMaxExactN    = Just 12
-  , bcMaxSymbolicN = Just 12
   , bcMaxSweepN    = Just 12
   }
 

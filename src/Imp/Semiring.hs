@@ -1,9 +1,8 @@
--- | The 'Semiring' class and the four WMC semirings.
+-- | The 'Semiring' class and the three WMC semirings.
 module Imp.Semiring
   ( Semiring(..)
   , ProbS(..)
   , DualS(..)
-  , IntervalS(..)
   , PolyS(..)
   , sumS
   ) where
@@ -56,16 +55,6 @@ vplus a b
 
 vscale :: Double -> V.Vector Double -> V.Vector Double
 vscale s v = V.map (* s) v
-
--- | Interval semiring for one-pass, sound WMC.
-data IntervalS = IntervalS !Double !Double
-  deriving stock (Show, Eq)
-
-instance Semiring IntervalS where
-  zero = IntervalS 0 0
-  one  = IntervalS 1 1
-  IntervalS a b .+. IntervalS c d = IntervalS (a + c) (b + d)
-  IntervalS a b .*. IntervalS c d = IntervalS (a * c) (b * d)
 
 -- | Polynomial semiring for symbolic WMC.
 newtype PolyS = PolyS { unPoly :: Map.Map Integer Double }

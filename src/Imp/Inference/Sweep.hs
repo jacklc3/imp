@@ -4,11 +4,12 @@
 --
 --   Throws an error if the evidence is unsatisfiable, i.e. the credal set is empty.
 module Imp.Inference.Sweep
-  ( SweepStats(..)
-  , SweepResult(..)
+  ( SweepResult(..)
   , sweepExpectation
-  , intervalExpectationSweep
-  , intervalProbabilitySweep
+  , intervalExpectation
+  , intervalProbability
+  , marginal
+  , knightWidths
   ) where
 
 import Control.Monad.State.Strict
@@ -19,62 +20,60 @@ import qualified Data.IntSet as IntSet
 import qualified Data.List as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
+import Data.Maybe (fromMaybe)
 import Data.Ord (comparing)
 
 import Imp.Diagram
 import Imp.Diagram.Builder (ADDManager, nodeTable, reachable)
-import Imp.Diagram.Compile (Compiled(..), compile, knightWidths)
+import Imp.Diagram.Compile (Compiled(..), compile)
 import Imp.Diagram.WMC (Weight(..))
 import Imp.DSL (Imp)
 
--- | Statistics from a sweep run.
-data SweepStats = SweepStats
-  { statWidths   :: Map String Int  -- ^ node count per Knightian variable
-  , statWide     :: [String]        -- ^ variables wider than 1
-  , statExplored :: Int             -- ^ number of sweeps performed
-  } deriving stock (Show, Eq)
-
--- | Exact bounds, the corners achieving them, and sweep statistics.
+-- | Exact bounds and the corners achieving them.
 data SweepResult = SweepResult
   { sweepBounds  :: (Double, Double)
   , sweepCorners :: (Map String Bool, Map String Bool)
-  , sweepStats   :: SweepStats
   } deriving stock (Show)
 
--- | Counts the sweeps performed.
-type SweepM = State Int
-
 -- | Exact lower and upper expectation of a real-valued function, by sweep.
-intervalExpectationSweep :: Ord a => Imp g a -> (a -> Double) -> (Double, Double)
-intervalExpectationSweep prog = sweepBounds . sweepExpectation prog
+intervalExpectation :: Ord a => Imp g a -> (a -> Double) -> (Double, Double)
+intervalExpectation prog = sweepBounds . sweepExpectation prog
 
 -- | Exact lower and upper probability of an event, by sweep.
-intervalProbabilitySweep :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)
-intervalProbabilitySweep prog predicate =
-  intervalExpectationSweep prog (bool 0 1 . predicate)
+intervalProbability :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)
+intervalProbability prog predicate =
+  intervalExpectation prog (bool 0 1 . predicate)
 
--- | Exact expectation bounds with their achieving corners and statistics.
+-- | Exact per-value probability bounds, by sweep.
+marginal :: Ord a => Imp g a -> Map a (Double, Double)
+marginal prog =
+  let c = compile prog
+      ev = evidence c
+      bound isMax i =
+        fromRational (fst (optimizeRatio isMax c (\j -> if j == i then 1 else 0) ev))
+  in Map.fromList [ (v, (bound False i, bound True i)) | (i, v) <- Map.toList (cOutcomes c) ]
+
+-- | The number of reachable nodes testing each Knightian variable.
+knightWidths :: Ord a => Imp g a -> Map String Int
+knightWidths prog = (\vl -> Map.findWithDefault 0 vl counts) <$> cKnights c
+  where
+    c = compile prog
+    counts = IntMap.foldl' (\acc node -> Map.insertWith (+) (addVar node) 1 acc)
+                           Map.empty (reachable (cManager c) (cRoot c))
+
+-- | Exact expectation bounds with their achieving corners.
 sweepExpectation :: Ord a => Imp g a -> (a -> Double) -> SweepResult
 sweepExpectation prog score =
   let c = compile prog
       scoreIdx = toRational . score . (cOutcomes c Map.!)
-      run = do
-        ev <- evidence c
-        lower <- optimizeRatio False c scoreIdx ev
-        upper <- optimizeRatio True  c scoreIdx ev
-        return (lower, upper)
-      (((lo, vLo), (hi, vHi)), explored) = runState run 0
+      ev = evidence c
+      (lo, vLo) = optimizeRatio False c scoreIdx ev
+      (hi, vHi) = optimizeRatio True  c scoreIdx ev
       corner v = (\vl -> IntMap.findWithDefault False (unVarLabel vl) v)
                    <$> cKnights c
-      widths = knightWidths c
   in SweepResult
        { sweepBounds  = (fromRational lo, fromRational hi)
        , sweepCorners = (corner vLo, corner vHi)
-       , sweepStats   = SweepStats
-           { statWidths   = widths
-           , statWide     = Map.keys (Map.filter (> 1) widths)
-           , statExplored = explored
-           }
        }
 
 -- ---------------------------------------------------------------------------
@@ -89,21 +88,21 @@ dLabel :: Terminal -> Rational
 dLabel t = case t of Outcome _ -> 1; Reject -> 0
 
 -- | Classify the evidence, trying a bounding sweep for a feasible corner first.
-evidence :: Compiled a -> SweepM Evidence
+evidence :: Compiled a -> Evidence
 evidence c
-  | not (hasReject c) = return Unconditioned
-  | otherwise = do
-      (Approx dv de, v, _) <- boundSweep True c dLabel IntMap.empty
-      if dv + de <= 0 then return Infeasible
-      else if valueAt c dLabel v > 0 then return (FeasibleFrom v)
-      else do
-        (dMax, dCorner) <- optimizeCorner True c dLabel
-        return (if dMax == 0 then Infeasible else FeasibleFrom dCorner)
+  | not (hasReject c)      = Unconditioned
+  | dv + de <= 0           = Infeasible
+  | valueAt c dLabel v > 0 = FeasibleFrom v
+  | dMax == 0              = Infeasible
+  | otherwise              = FeasibleFrom dCorner
+  where
+    (Approx dv de, v, _) = boundSweep True c dLabel IntMap.empty
+    (dMax, dCorner)      = optimizeCorner True c dLabel
 
 -- | Extreme of E[score | evidence] over the corners, by Dinkelbach iteration
 --   on N - lambda * D.
 optimizeRatio :: Bool -> Compiled a -> (Int -> Rational) -> Evidence
-              -> SweepM (Rational, IntMap Bool)
+              -> (Rational, IntMap Bool)
 optimizeRatio isMax c score ev = case ev of
   Unconditioned  -> optimizeCorner isMax c nLabel
   Infeasible     -> error "No feasible probabilities"
@@ -116,10 +115,10 @@ optimizeRatio isMax c score ev = case ev of
           d = valueAt c dLabel v
       in if d == 0 then error "optimizeRatio: zero-evidence corner" else n / d
 
-    loop lam best = do
-      (f, v) <- optimizeCorner isMax c (\t -> nLabel t - lam * dLabel t)
-      let done = if isMax then f <= 0 else f >= 0
-      if done then return (lam, best) else loop (ratioAt v) v
+    loop lam best =
+      let (f, v) = optimizeCorner isMax c (\t -> nLabel t - lam * dLabel t)
+          done   = if isMax then f <= 0 else f >= 0
+      in if done then (lam, best) else loop (ratioAt v) v
 
 -- | Whether any path reaches the 'Reject' terminal.
 hasReject :: Compiled a -> Bool
@@ -134,13 +133,9 @@ hasReject c =
 
 -- | Exact optimum of the labelled expectation over all corners, with an achieving
 --   corner, by branch and bound on wide variables with certified pruning.
-optimizeCorner :: Bool -> Compiled a -> (Terminal -> Rational)
-               -> SweepM (Rational, IntMap Bool)
-optimizeCorner isMax c label = do
-    best <- go IntMap.empty Nothing
-    case best of
-      Just result -> return result
-      Nothing     -> error "optimizeCorner: empty search"
+optimizeCorner :: Bool -> Compiled a -> (Terminal -> Rational) -> (Rational, IntMap Bool)
+optimizeCorner isMax c label =
+  fromMaybe (error "optimizeCorner: empty search") (go IntMap.empty Nothing)
   where
     better new old = if isMax then new > old else new < old
 
@@ -150,46 +145,39 @@ optimizeCorner isMax c label = do
       in not (isNaN cert) && not (isInfinite cert) &&
          (if isMax then toRational cert <= bv else toRational cert >= bv)
 
-    go fixed best = do
-      (bnd, corner0, wide) <- boundSweep isMax c label fixed
-      if prunable bnd best
-        then return best
-        else case wide of
-          [] -> do
-            (val, corner, _) <- relaxedSweep isMax c label fixed
-            case best of
-              Just (bv, _) | not (better val bv) -> return best
-              _ -> return (Just (val, corner))
-          _ -> do
-            let h = fst (L.maximumBy (comparing snd) wide)
-                b = IntMap.findWithDefault True h corner0
-            best1 <- go (IntMap.insert h b fixed) best
-            go (IntMap.insert h (not b) fixed) best1
+    go fixed best
+      | prunable bnd best = best
+      | null wide = case best of
+          Just (bv, _) | not (better val bv) -> best
+          _ -> Just (val, corner)
+      | otherwise =
+          let h = fst (L.maximumBy (comparing snd) wide)
+              b = IntMap.findWithDefault True h corner0
+          in go (IntMap.insert h (not b) fixed) (go (IntMap.insert h b fixed) best)
+      where
+        (bnd, corner0, wide) = boundSweep isMax c label fixed
+        (val, corner)        = relaxedSweep isMax c label fixed
 
--- | One exact sweep under a partial assignment: its value, a corner, and the
---   wide variables still free.
+-- | One exact sweep under a partial assignment: its value and a corner.
 relaxedSweep :: Bool -> Compiled a -> (Terminal -> Rational) -> IntMap Bool
-             -> SweepM (Rational, IntMap Bool, [(Int, Int)])
-relaxedSweep isMax c label fixed = do
-  modify' (+ 1)
+             -> (Rational, IntMap Bool)
+relaxedSweep isMax c label fixed =
   let mgr = cManager c
       (val, values) = sweep exactArith isMax c mgr fixed label (cRoot c)
-      corner = IntMap.union fixed
-                 (sweepCorner isMax c mgr fixed label values (cRoot c))
-  return (val, corner, wideVars c mgr fixed values)
+  in (val, IntMap.union fixed (sweepCorner isMax c mgr fixed label values (cRoot c)))
 
--- | As 'relaxedSweep', in certified double precision.
+-- | One sweep under a partial assignment in certified double precision: its value,
+--   a corner, and the wide variables still free.
 boundSweep :: Bool -> Compiled a -> (Terminal -> Rational) -> IntMap Bool
-           -> SweepM (Approx, IntMap Bool, [(Int, Int)])
-boundSweep isMax c label fixed = do
-  modify' (+ 1)
+           -> (Approx, IntMap Bool, [(Int, Int)])
+boundSweep isMax c label fixed =
   let mgr = cManager c
       (val, values) = sweep certifiedArith isMax c mgr fixed label (cRoot c)
       centrals = IntMap.map (\(Approx v _) -> v) values
       corner = IntMap.union fixed
                  (sweepCorner isMax c mgr fixed (fromRational . label) centrals
                               (cRoot c))
-  return (val, corner, wideVars c mgr fixed values)
+  in (val, corner, wideVars c mgr fixed values)
 
 -- | Free Knightian variables on more than one visited node, with their widths.
 wideVars :: Compiled a -> ADDManager -> IntMap Bool -> IntMap n -> [(Int, Int)]

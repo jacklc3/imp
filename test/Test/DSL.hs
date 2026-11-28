@@ -106,17 +106,9 @@ tests = testGroup "DSL"
     ]
 
   , testGroup "Conditioning"
-    [ testCase "conditioned: every backend gives P(True) = 1" $ do
+    [ testCase "conditioned: P(True) = 1" $ do
         assertMap "marginal" [(False, (0, 0)), (True, (1, 1))] (marginal conditioned)
-        assertMap "marginalSymbolic" [(False, (0, 0)), (True, (1, 1))]
-          (marginalSymbolic conditioned)
-        assertMap "marginalApprox" [(False, (0, 0)), (True, (1, 1))]
-          (marginalApprox conditioned)
         assertBounds "intervalProbability" (1, 1) (intervalProbability conditioned id)
-        assertBounds "intervalProbabilityApprox" (1, 1)
-          (intervalProbabilityApprox conditioned id)
-        assertBounds "intervalProbabilitySymbolic" (1, 1)
-          (intervalProbabilitySymbolic conditioned id)
 
     , testCase "conditioned: optimization cannot leave the credal set" $ do
         assertApprox "ascent" 1.0 (snd (optimizeProbability conditioned id 200 0.1))
