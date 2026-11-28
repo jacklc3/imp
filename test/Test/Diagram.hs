@@ -1,5 +1,5 @@
 -- | Tests the BDD manager and WMC algorithm.
-module Test.BDD (tests) where
+module Test.Diagram (tests) where
 
 import Control.Monad.State.Strict (gets, runState)
 import Data.IntMap.Strict (IntMap)
@@ -7,9 +7,9 @@ import qualified Data.IntMap.Strict as IntMap
 import Test.Tasty
 import Test.Tasty.HUnit
 
-import Imp.BDD
-import Imp.BDD.Builder
-import Imp.BDD.WMC
+import Imp.Diagram
+import Imp.Diagram.Builder
+import Imp.Diagram.WMC
 import Imp.Semiring
 
 probsOf :: [(VarLabel, Double)] -> IntMap Weight

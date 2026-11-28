@@ -1,7 +1,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE AllowAmbiguousTypes #-}
 -- | Compilation from 'Imp' programs to BDDs.
-module Imp.BDD.Compile
+module Imp.Diagram.Compile
   ( Compiled
   , compile
   ) where
@@ -15,9 +15,9 @@ import qualified Data.Map.Strict as Map
 import Data.Proxy (Proxy(..))
 import GHC.TypeLits (KnownSymbol, symbolVal)
 
-import Imp.BDD
-import Imp.BDD.Builder
-import Imp.BDD.WMC (Weight(..))
+import Imp.Diagram
+import Imp.Diagram.Builder
+import Imp.Diagram.WMC (Weight(..))
 import Imp.DSL (Imp(..))
 
 -- | Compiled result: BDD manager, variable weights, Knightian variables and index,

@@ -4,9 +4,9 @@ import Data.List (nub)
 import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map.Strict as Map
 
-import Imp.BDD (VarLabel(..))
-import Imp.BDD.Compile (compile)
-import Imp.BDD.WMC (Weight(..))
+import Imp.Diagram (VarLabel(..))
+import Imp.Diagram.Compile (compile)
+import Imp.Diagram.WMC (Weight(..))
 import Imp.DSL (Imp)
 import Imp.Inference (credalVertices, intervalExpectation, intervalProbability)
 import Imp.Examples.Ellsberg as E

@@ -47,10 +47,10 @@ library
   exposed-modules:
     Imp
     Imp.Prelude
-    Imp.BDD
-    Imp.BDD.Builder
-    Imp.BDD.Compile
-    Imp.BDD.WMC
+    Imp.Diagram
+    Imp.Diagram.Builder
+    Imp.Diagram.Compile
+    Imp.Diagram.WMC
     Imp.Semiring
     Imp.DSL
     Imp.DSL.Combinators
@@ -129,7 +129,7 @@ test-suite test
   hs-source-dirs: test
   main-is: Main.hs
   other-modules:
-    Test.BDD
+    Test.Diagram
     Test.Combinators
     Test.DSL
     Test.Examples

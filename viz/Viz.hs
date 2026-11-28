@@ -16,8 +16,8 @@ import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 
-import Imp.BDD (BDD(..), BDDNode(..), VarLabel(..), NodeId(..))
-import Imp.BDD.Builder (BDDManager, nodeTable)
+import Imp.Diagram (BDD(..), BDDNode(..), VarLabel(..), NodeId(..))
+import Imp.Diagram.Builder (BDDManager, nodeTable)
 
 import Viz.ConvexHull
 

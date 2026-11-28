@@ -20,10 +20,10 @@ import qualified Data.IntMap.Strict as IntMap
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 
-import Imp.BDD (VarLabel(..))
-import Imp.BDD.Builder (bddRestrict)
-import Imp.BDD.Compile (compile)
-import Imp.BDD.WMC (Weight(..), wmcBatch)
+import Imp.Diagram (VarLabel(..))
+import Imp.Diagram.Builder (bddRestrict)
+import Imp.Diagram.Compile (compile)
+import Imp.Diagram.WMC (Weight(..), wmcBatch)
 import Imp.DSL (Imp)
 import Imp.Semiring (ProbS(..))
 

@@ -12,9 +12,9 @@ import Control.Monad.State.Strict (runState)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 
-import Imp.BDD.Builder (bddAny)
-import Imp.BDD.Compile (compile)
-import Imp.BDD.WMC (Weight(..), wmc, wmcBatch)
+import Imp.Diagram.Builder (bddAny)
+import Imp.Diagram.Compile (compile)
+import Imp.Diagram.WMC (Weight(..), wmc, wmcBatch)
 import Imp.DSL (Imp)
 import Imp.Semiring
 

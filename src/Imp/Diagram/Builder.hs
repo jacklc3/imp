@@ -1,5 +1,5 @@
 -- | Hash-consed BDD manager and the core BDD operations.
-module Imp.BDD.Builder
+module Imp.Diagram.Builder
   ( BDDManager
   , nodeTable
   , BDDM
@@ -22,7 +22,7 @@ import qualified Data.IntMap.Strict as IntMap
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 
-import Imp.BDD
+import Imp.Diagram
 
 -- | Hash-consed node store with memo caches.
 data BDDManager = BDDManager

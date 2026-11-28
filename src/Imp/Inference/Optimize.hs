@@ -17,8 +17,8 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import qualified Data.Vector as V
 
-import Imp.BDD.Compile (compile)
-import Imp.BDD.WMC (Weight(..), wmcBatch)
+import Imp.Diagram.Compile (compile)
+import Imp.Diagram.WMC (Weight(..), wmcBatch)
 import Imp.DSL (Imp)
 import Imp.Semiring
 

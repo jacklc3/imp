@@ -1,5 +1,5 @@
 -- | Core BDD types.
-module Imp.BDD
+module Imp.Diagram
   ( VarLabel(..)
   , NodeId(..)
   , BDD(..)

@@ -1,5 +1,5 @@
 -- | Semiring-parametric weighted model counting over BDDs.
-module Imp.BDD.WMC
+module Imp.Diagram.WMC
   ( Weight(..)
   , wmc
   , wmcBatch
@@ -11,8 +11,8 @@ import qualified Data.IntMap.Lazy as Lazy
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 
-import Imp.BDD
-import Imp.BDD.Builder (BDDManager, BDDM, lookupNode)
+import Imp.Diagram
+import Imp.Diagram.Builder (BDDManager, BDDM, lookupNode)
 import Imp.Semiring
 
 -- | A BDD variable weight.

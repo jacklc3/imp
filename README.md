@@ -96,10 +96,10 @@ open index.html
 | `Imp.DSL.Grade` | Type-level grade algebra: `Merge`, `Union`, `TagAll` |
 | `Imp.DSL.Combinators` | Iteration combinators: `mapName`, `intervalMap`, `foldN`, `scanN`, `foldMN` |
 | `Imp.Semiring` | `Semiring` class, `ProbS`, `DualS`, `IntervalS`, `PolyS` |
-| `Imp.BDD` | Core BDD types |
-| `Imp.BDD.Builder` | Hash-consed BDD manager, ITE/And/Or operations |
-| `Imp.BDD.Compile` | Compilation from `Imp` programs to BDDs |
-| `Imp.BDD.WMC` | Semiring-parametric weighted model counting |
+| `Imp.Diagram` | Core BDD types |
+| `Imp.Diagram.Builder` | Hash-consed BDD manager, ITE/And/Or operations |
+| `Imp.Diagram.Compile` | Compilation from `Imp` programs to BDDs |
+| `Imp.Diagram.WMC` | Semiring-parametric weighted model counting |
 | `Imp.Inference` | Re-exports the four inference backends |
 | `Imp.Inference.Enumerate` | Exact inference by Knightian valuation enumeration |
 | `Imp.Inference.Approx` | Sound outer bounds via interval WMC |
