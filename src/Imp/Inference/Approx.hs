@@ -26,26 +26,20 @@ intervalWeights w = case w of
   Knight _ -> (IntervalS 0 1, IntervalS 0 1)
 
 -- | Group the return values by @key@, returning the total-mass interval
---   and one interval per group.  Each group's diagram is collapsed to a
---   two-terminal indicator first: interval WMC is structure-sensitive, and
---   the collapse restores the reduction the coarser function admits.
+--   and one interval per group.  Groups are collapsed to indicator ADDs first,
+--   as interval WMC depends on the ADD's structure.
 compileApprox :: (Ord a, Ord k) => Imp g a -> (a -> k) -> (IntervalS, Map k IntervalS)
 compileApprox prog key =
   let c = compile prog
-      classOf = key . (cOutcomes c Map.!)
-      inGroup k t = case t of
-        Outcome i | classOf i == k -> Outcome 1
-        _                          -> Outcome 0
-      feasible t = case t of
-        Outcome _ -> Outcome 1
-        Reject    -> Outcome 0
-      groups = Map.fromList [ (classOf i, ()) | i <- Map.keys (cOutcomes c) ]
-      build = (,) <$> Map.traverseWithKey (\k _ -> collapse (inGroup k) (cRoot c)) groups
-                  <*> collapse feasible (cRoot c)
-      ((blocks, evidence), mgr) = runState build (cManager c)
-      boolLabel t = if t == Outcome 1 then one else zero
-  in ( wmc intervalWeights boolLabel mgr (cWeights c) evidence
-     , wmcBatch intervalWeights boolLabel mgr (cWeights c) blocks )
+      indicator p t = case t of
+        Outcome i | p (key (cOutcomes c Map.! i)) -> Outcome 1
+        _                                         -> Outcome 0
+      blocks = Map.fromList [ (k, indicator (== k)) | k <- key <$> Map.elems (cOutcomes c) ]
+      (adds, mgr)      = runState (traverse (`collapse` cRoot c) blocks) (cManager c)
+      (evidence, mgr') = runState (collapse (indicator (const True)) (cRoot c)) mgr
+      label t = if t == Outcome 1 then one else zero
+  in ( wmc intervalWeights label mgr' (cWeights c) evidence
+     , wmcBatch intervalWeights label mgr' (cWeights c) adds )
 
 -- | Interval division where the quotient stays in @[0, 1]@.
 intervalDiv :: IntervalS -> IntervalS -> IntervalS

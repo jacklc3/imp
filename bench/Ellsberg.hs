@@ -75,8 +75,7 @@ benchCases =
   , BenchCase 32 (mkEllsberg @32) (== 31)
   ]
 
--- | Enumeration doubles per step, so it is capped well below the sizes the
---   one-pass methods reach.
+-- | Enumeration is capped below the sizes the one-pass methods reach.
 ellsbergConfig :: BenchConfig
 ellsbergConfig = defaultConfig { bcMaxExactN = Just 16 }
 

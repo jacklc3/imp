@@ -23,10 +23,7 @@ import Imp.Inference.Symbolic (intervalProbabilitySymbolic)
 data BenchCase where
   BenchCase :: Ord a => Int -> Imp g a -> (a -> Bool) -> BenchCase
 
--- | Median time and the bounds each method returned.  Enumeration and the
---   sweep are both exact, so either serves as the accuracy reference; the
---   sweep is the one that scales, so it is preferred when enumeration is
---   skipped.
+-- | Median timing (in seconds) and bounds across the inference methods.
 data BenchResult = BenchResult
   { brN        :: Int
   , brExact    :: Maybe (Double, (Double, Double))
@@ -113,7 +110,6 @@ timeFresh cfg compute = do
   let rep = do
         when (bcGcBetween cfg) performGC
         timeIt $ let (a, b) = compute () in a `seq` b `seq` return (a, b)
-  -- Every rep computes the same bounds, so one untimed rep supplies them.
   (bounds, t0) <- rep
   ts <- map snd <$> replicateM (bcReps cfg - 1) rep
   return (median (t0 : ts), bounds)
@@ -137,17 +133,13 @@ median xs =
 -- CSV output
 -- ---------------------------------------------------------------------------
 
--- | CSV column header.  @abs_err@ is the larger of the two bound
---   deviations from the exact method named in @ref@, and is @NaN@ for that
---   method itself: a method cannot measure its own accuracy.
+-- | CSV column header; @abs_err@ is the larger bound deviation from @ref@.
 csvHeader :: String
 csvHeader = "N,method,time_s,lo,hi,abs_err,ref"
 
 -- | One CSV row per method for a single result.
 emitCsvRow :: BenchResult -> IO ()
 emitCsvRow r = do
-  -- Enumeration and the sweep are both exact; the sweep also runs at sizes
-  -- enumeration is skipped at.
   let reference = case (brExact r, brSweep r) of
         (Just (_, b), _) -> Just ("exact", b)
         (_, Just (_, b)) -> Just ("sweep", b)

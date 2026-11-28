@@ -3,21 +3,7 @@
 {-# LANGUAGE RebindableSyntax #-}
 {-# LANGUAGE UndecidableInstances #-}
 
--- | A benchmark family with tunable Knightian width, to show the crossover
---   between the one-pass sweep and its branch-and-bound fallback.
---
---   @N@ is the number of interval-valued names, all of them read in two
---   contexts: an outer flip picks between two copies of the same
---   stick-breaking chain, whose outcomes are tagged differently.  Every name
---   lands on two nodes of the joint diagram, so the width certificate fails
---   for all @N@ and the sweep must branch.  Compare @bench-ellsberg@, which
---   is the same chain read once and so all width 1.
---
---   The chain shape matters for a reason unrelated to width:
---   'Imp.Diagram.Compile.compile' re-enters the continuation once per outcome of
---   each bind, so a chain in which both branches continue costs
---   exponentially in @N@ to compile.  Here one branch always stops, which
---   keeps compilation linear and leaves inference as the cost measured.
+-- | An n-name benchmark where every Knightian variable has width 2.
 
 module Main where
 
@@ -40,8 +26,6 @@ type family ChainGrade (names :: [Symbol]) :: [Symbol] where
   ChainGrade '[]       = '[]
   ChainGrade (n ': ns) = Merge '[n] (ChainGrade ns)
 
--- | Stick-breaking chain over interval-valued stop probabilities, returning
---   the index it stopped at.
 class Chain (names :: [Symbol]) where
   chain :: Int -> Imp (ChainGrade names) Int
 
@@ -53,11 +37,7 @@ instance (KnownSymbol n, Chain ns) => Chain (n ': ns) where
     stop <- interval @n 0.3 0.7
     if stop then Imp.return i else chain @ns (i + 1)
 
--- | The same chain in both branches of a flip, tagged by which branch ran.
---   Sharing the names across the branches is what widens them; the tag is
---   what keeps the two copies from reducing to one.
--- The two branches carry the same grade, but GHC needs the idempotence of
--- 'Union' spelled out at each use site.
+-- | The same chain in both branches of a flip, tagged by the branch.
 mkWidth :: forall (n :: Nat).
            ( Chain (GenNames n "w")
            , Union (ChainGrade (GenNames n "w")) (ChainGrade (GenNames n "w"))
@@ -69,7 +49,6 @@ mkWidth = Imp.do
     then Imp.fmap (\i -> (True,  i)) (chain @(GenNames n "w") 0)
     else Imp.fmap (\i -> (False, i)) (chain @(GenNames n "w") 0)
 
--- | An event depending on every stop probability in the chain.
 evenStop :: (Bool, Int) -> Bool
 evenStop (_, i) = even i
 
@@ -91,9 +70,6 @@ benchCases =
   , BenchCase 14 (mkWidth @14) evenStop
   ]
 
--- | Branch and bound is exponential in the number of wide names, so the
---   sweep is capped a little above enumeration rather than run to the sizes
---   the width-1 families reach.
 widthConfig :: BenchConfig
 widthConfig = defaultConfig
   { bcReps         = 3

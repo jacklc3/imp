@@ -3,16 +3,7 @@
 {-# LANGUAGE RebindableSyntax #-}
 {-# LANGUAGE UndecidableInstances #-}
 
--- | A conditioning-heavy benchmark family, to exercise the Dinkelbach loop
---   in the sweep backend.
---
---   @N@ is the number of interval-valued names.  Carrying the chain on
---   requires surviving an observe, which is only reached when the chain did
---   not stop, so the evidence probability varies across the credal set and
---   the target is a genuine ratio rather than a plain expectation.
---
---   As in @bench-width@, exactly one branch of each step continues, which
---   keeps compilation linear in @N@ rather than exponential.
+-- | An n-name stick-break-chain benchmark with an observe at every step.
 
 module Main where
 
@@ -35,8 +26,6 @@ type family ChainGrade (names :: [Symbol]) :: [Symbol] where
   ChainGrade '[]       = '[]
   ChainGrade (n ': ns) = Merge '[n] (ChainGrade ns)
 
--- | Stick-breaking chain where every step that carries on must also pass an
---   observe, so the surviving mass depends on the Knightian valuation.
 class Filtered (names :: [Symbol]) where
   filtered :: Int -> Imp (ChainGrade names) Int
 
@@ -57,7 +46,6 @@ mkObserve :: forall (n :: Nat).
              Filtered (GenNames n "o") => Imp (ChainGrade (GenNames n "o")) Int
 mkObserve = filtered @(GenNames n "o") 0
 
--- | An event depending on every stop probability in the chain.
 evenStop :: Int -> Bool
 evenStop = even
 

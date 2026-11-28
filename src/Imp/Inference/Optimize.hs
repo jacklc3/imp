@@ -60,10 +60,8 @@ optimizeExpectation :: Ord a
                     -> (Map String Double, Double)
 optimizeExpectation prog score steps lr =
   let c = compile prog
-      knights = (\vl -> case cWeights c IntMap.! unVarLabel vl of
-                          Knight i -> i
-                          Prob _   -> error "optimizeExpectation: not Knightian")
-                  <$> cKnights c
+      knights = Map.fromList [ (name, i) | (name, vl) <- Map.toList (cKnights c)
+                                         , Knight i <- [cWeights c IntMap.! unVarLabel vl] ]
       params0 = V.replicate (Map.size knights) 0.5
       go n params = do
         let counts = wmcMarginal (dualWeights params) (cManager c) (cWeights c) (cRoot c)

@@ -172,7 +172,7 @@ imdpSection =
     , "</div>"
     ]
 
--- | Compile to the joint diagram, render as SVG.
+-- | Compile to an ADD, render as SVG.
 mkAddSVG :: (Ord a, Show a) => Imp g a -> String
 mkAddSVG prog =
   let c = compile prog

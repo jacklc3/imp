@@ -1,19 +1,8 @@
 {-# LANGUAGE GADTs #-}
--- | Differential testing: deterministic pseudo-random small programs, every
---   backend checked against the enumeration oracle.
---
---   Programs are built at runtime under an existential grade, which sidesteps
---   the type-level bookkeeping while following the same rules the grades
---   enforce: a Knightian name may recur in sibling branches (as 'Union'
---   permits) but never along one path (as 'Merge' forbids).
+-- | Differential testing of every backend against enumeration on random programs.
 module Test.Gen
   ( tests
   , SomeImp(..)
-  , Gen
-  , runGen
-  , range
-  , pick
-  , genProgram
   , someBranch
   , ellsbergN
   ) where
@@ -65,8 +54,7 @@ pick xs = (xs !!) <$> range (length xs)
 -- Program generation
 -- ---------------------------------------------------------------------------
 
--- | Bind a Boolean choice to two fixed subprograms, the runtime analogue of
---   @x <- c; if x then l else r@.
+-- | @x <- cond; if x then l else r@, under a hidden grade.
 someBranch :: Imp g Bool -> SomeImp a -> SomeImp a -> SomeImp a
 someBranch cond (SomeImp l) (SomeImp r) =
   SomeImp (ImpBind cond (\b -> ImpBranch b l r))
@@ -102,9 +90,7 @@ genProgram depth outcomes = go depth
             then return rejectLeaf
             else leaf
 
--- | The n-way Ellsberg urn: ball 0 has probability @1/n@, and a
---   stick-breaking chain of Knightian stops splits the rest over balls
---   @1 .. n-1@.  Runtime analogue of the @bench-ellsberg@ family.
+-- | The n-way Ellsberg stick-break chain of @bench-ellsberg@, built at runtime.
 ellsbergN :: Int -> SomeImp Int
 ellsbergN n =
   someBranch (ImpFlip (1 / fromIntegral n)) (SomeImp (ImpReturn 0)) (chain 1)
@@ -119,9 +105,7 @@ ellsbergN n =
 -- The differential property
 -- ---------------------------------------------------------------------------
 
--- | How much name sharing and depth to generate.  Sharing is what produces
---   Knightian variables of width above 1, so the two profiles exercise the
---   one-pass sweep and its branch-and-bound fallback respectively.
+-- | How many Knightian names and how much depth to generate.
 data Profile = Profile
   { profNames :: Int  -- ^ upper bound on distinct Knightian names
   , profDepth :: Int  -- ^ minimum decision-tree depth
@@ -131,8 +115,7 @@ data Profile = Profile
 wideNames :: Profile
 wideNames = Profile 6 2
 
--- | Few names, deep: names recur across branches, so widths climb and
---   conditioning and branch and bound interact.
+-- | Few names, deep: names recur, so widths climb.
 sharedNames :: Profile
 sharedNames = Profile 3 3
 
@@ -157,23 +140,20 @@ checkSeed prof seed = do
         assertContains "interval" oracle (intervalExpectationApprox p score)
         assertBounds "sweep P" (intervalProbability p (== 0))
           (intervalProbabilitySweep p (== 0))
-        -- The corners the sweep reports must achieve the bounds it reports.
         let (cLo, cHi) = sweepCorners (sweepExpectation p score)
-            j = compile p
-        assertCorner "lower" j score olo cLo
-        assertCorner "upper" j score ohi cHi
-        -- Gradient iterates are inner: they never leave the credal set.
+            c = compile p
+        assertCorner "lower" c score olo cLo
+        assertCorner "upper" c score ohi cHi
+        -- Gradient iterates never leave the credal set.
         let (_, up) = optimizeExpectation p score 60 0.2
             (_, dn) = optimizeExpectation p score 60 (-0.2)
         olo - 1e-6 <= dn @? ("descent " ++ show dn ++ " below lower " ++ show olo)
         ohi + 1e-6 >= up @? ("ascent " ++ show up ++ " above upper " ++ show ohi)
 
--- | A reported corner must be feasible and attain the reported bound.  A
---   bound no valuation achieves is the failure mode that looks like a
---   slightly different number rather than a crash.
+-- | A reported corner must be feasible and attain the reported bound.
 assertCorner :: String -> Compiled Int -> (Int -> Double) -> Double
              -> Map.Map String Bool -> Assertion
-assertCorner side j score expected corner = case cornerMarginal j corner of
+assertCorner side c score expected corner = case cornerMarginal c corner of
   Nothing -> assertFailure (side ++ " corner is infeasible")
   Just d  ->
     let got = sum [ score v * pr | (v, pr) <- Map.toList d ]
@@ -188,6 +168,5 @@ tests = testGroup "Differential"
       [ testCase ("seed " ++ show s) (checkSeed sharedNames s) | s <- seeds ]
   ]
   where
-    -- 2308 is the seed whose relaxed starting corner left a wide variable
-    -- unassigned, which reported an upper bound no valuation attains.
+    -- 2308 once reported an upper bound no corner attains.
     seeds = 2308 : [1 .. 200 :: Word64]

@@ -1,12 +1,12 @@
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE QualifiedDo #-}
--- | The joint diagram and the sweep backend: acceptance checks against
---   enumeration, width measurements, and known-answer regressions.
+-- | Tests the sweep backend against enumeration, plus Knightian widths.
 module Test.Sweep (tests) where
 
 import Prelude hiding (return, (>>=), (>>), flip)
 import Data.Bits (bit, testBit)
 import Data.Bool (bool)
+import qualified Data.IntMap.Strict as IntMap
 import qualified Data.List as L
 import qualified Data.Map.Strict as Map
 import Data.Maybe (mapMaybe)
@@ -14,16 +14,15 @@ import Data.Ord (comparing)
 import GHC.TypeLits (SomeSymbol(..), someSymbolVal)
 import Test.Tasty
 import Test.Tasty.HUnit
+import Test.Gen (SomeImp(..), someBranch, ellsbergN)
 import Test.Util (assertBounds, assertNoFeasible, roundDist)
 
 import qualified Imp.DSL as Imp
 import Imp.DSL (Imp(..), flip, knight, observe)
-import qualified Data.IntMap.Strict as IntMap
 import Imp.Diagram.Compile (Compiled(..), compile, knightWidths)
 import Imp.Diagram.WMC (Weight(..), wmcMarginal)
 import Imp.Inference
 import Imp.Semiring
-import Test.Gen (SomeImp(..), someBranch, ellsbergN)
 import Imp.Examples.Ellsberg as E
 import Imp.Examples.IMDP as IMDP
 import Imp.Examples.Knightian as K
@@ -31,8 +30,7 @@ import Imp.Examples.MontyHall as MH
 import Imp.Examples.Polytope as P
 import Imp.Examples.TwoChild as TC
 
--- | The regression score for 'K.dependent': exact bounds are [0, 0], which
---   no per-world method can see.
+-- | A score whose exact bounds on 'K.dependent' are [0, 0].
 depScore :: K.Three -> Double
 depScore v = case v of K.Red -> 0; K.Green -> 10; K.Blue -> -10
 
@@ -59,9 +57,7 @@ infeasible = Imp.do
   observe (h && not h)
   Imp.return h
 
--- | Evidence satisfiable only via a rare fault, runtime analogue of
---   Test.Inference's @rareFault@: outcome 1 needs some Knightian stop and
---   the @1e-18@ fault flip.
+-- | Evidence satisfiable only via a rare fault, as @rareFault@ in Test.Inference.
 rareFaultChain :: SomeImp Int
 rareFaultChain = go (1 :: Int)
   where
@@ -75,15 +71,14 @@ rareFaultChain = go (1 :: Int)
 allCorners :: [String] -> [Map.Map String Bool]
 allCorners names = map (Map.fromList . zip names) (mapM (const [False, True]) names)
 
--- | Phase 1 acceptance: the joint diagram evaluated at every corner
---   reproduces the per-world 'credalVertices' exactly.
+-- | The joint ADD at every corner reproduces 'credalVertices'.
 assertJoint :: (Ord a, Show a) => Imp g a -> Assertion
 assertJoint prog = do
-  let j = compile prog
-      dists = mapMaybe (cornerMarginal j) (allCorners (Map.keys (cKnights j)))
+  let c = compile prog
+      dists = mapMaybe (cornerMarginal c) (allCorners (Map.keys (cKnights c)))
   L.sort (map roundDist dists) @?= L.sort (map roundDist (credalVertices prog))
 
--- | Sweep bounds must match the enumeration oracle.
+-- | Sweep bounds must match enumeration.
 agreeSweep :: Ord a => String -> Imp g a -> (a -> Double) -> Assertion
 agreeSweep label prog score =
   assertBounds label (intervalExpectation prog score)
@@ -93,10 +88,10 @@ agreeSweep label prog score =
 assertCornersAreVertices :: (Ord a, Show a) => String -> Imp g a -> (a -> Double)
                          -> Assertion
 assertCornersAreVertices label prog score = do
-  let j = compile prog
+  let c = compile prog
       (cLo, cHi) = sweepCorners (sweepExpectation prog score)
       verts = map roundDist (credalVertices prog)
-      check side c = case cornerMarginal j c of
+      check side corner = case cornerMarginal c corner of
         Nothing -> assertFailure (label ++ " " ++ side ++ ": infeasible corner")
         Just d  -> roundDist d `elem` verts @?
                      (label ++ " " ++ side ++ ": corner is not a credal vertex")
@@ -107,9 +102,7 @@ assertCornersAreVertices label prog score = do
 -- Width measurements, reported rather than asserted
 -- ---------------------------------------------------------------------------
 
--- | A model's measured widths as @name=width@, starring those above 1.
---   Reported next to the test name so a change in the compiler's sharing
---   shows up in the test log, not only in a failing equality.
+-- | A model's widths as @name=width@, starring those above 1.
 widthsOf :: Ord a => Imp g a -> IO String
 widthsOf prog =
   pure (unwords [ k ++ "=" ++ show w ++ (if w > 1 then "*" else "")
@@ -119,9 +112,7 @@ widthsOf prog =
 -- Independent cross-check: Dinkelbach on the symbolic polynomials
 -- ---------------------------------------------------------------------------
 
--- | Dinkelbach iteration run directly on the N and D polynomials from the
---   polynomial semiring, with corner enumeration as the inner optimiser.
---   Shares no code with the sweep backend beyond 'compile'.
+-- | Dinkelbach iteration on the N and D polynomials, independent of the sweep.
 polyDinkelbach :: Ord a => Imp g a -> (a -> Double) -> (Double, Double)
 polyDinkelbach prog score =
   let c = compile prog
@@ -178,16 +169,12 @@ tests = testGroup "Sweep"
     , testCase "ellsberg" $
         knightWidths (compile E.ellsberg) @?= Map.fromList [("split", 1)]
 
-    -- The outcome never depends on the host bias, so reduction removes
-    -- the variable entirely.
     , testCase "montyHall: an irrelevant variable has width 0" $
         knightWidths (compile MH.montyHall) @?= Map.fromList [("host_bias", 0)]
 
     , testCase "twoChild" $
         knightWidths (compile TC.twoChild) @?= Map.fromList [("alien", 2)]
 
-    -- Chained models widen with the step: a later variable is carried by
-    -- one node per prefix history it still matters under.
     , testCase "simpleRobot3 widths grow along the chain" $
         knightWidths (compile IMDP.simpleRobot3)
           @?= Map.fromList [("move1", 1), ("move2", 2), ("move3", 3)]
@@ -224,8 +211,6 @@ tests = testGroup "Sweep"
         assertBounds "sweep" (0, 0) (intervalExpectationSweep K.dependent depScore)
 
     -- The per-value boxes lose the correlation between Green and Blue.
-    -- This pins the gap the sweep closes; if it fails, the interval
-    -- approximation changed.
     , testCase "dependent: the interval approximation is loose here" $
         assertBounds "approx" (-5, 5) (intervalExpectationApprox K.dependent depScore)
 

@@ -1,4 +1,4 @@
--- | Semiring-parametric weighted model counting over decision diagrams.
+-- | Semiring-parametric weighted model counting over ADDs.
 module Imp.Diagram.WMC
   ( Weight(..)
   , wmc
@@ -17,17 +17,17 @@ import Imp.Diagram
 import Imp.Diagram.Builder (ADDManager, nodeTable)
 import Imp.Semiring
 
--- | A diagram variable weight.
+-- | An ADD variable weight.
 data Weight = Prob !Double | Knight !Int
   deriving stock (Show, Eq)
 
--- | Weighted model count of a diagram under a terminal interpretation.
+-- | Weighted model count of a single ADD under a terminal interpretation.
 wmc :: Semiring s => (Weight -> (s, s)) -> (Terminal -> s)
     -> ADDManager -> IntMap Weight -> ADD -> s
 wmc f g mgr weights add =
   evalState (wmcM mgr (Lazy.map f weights) g add) IntMap.empty
 
--- | Weighted model count of a batch of roots, sharing memo across the batch.
+-- | Weighted model count of a batch of ADDs, sharing memo across the batch.
 wmcBatch :: (Semiring s, Traversable t)
          => (Weight -> (s, s)) -> (Terminal -> s)
          -> ADDManager -> IntMap Weight -> t ADD -> t s

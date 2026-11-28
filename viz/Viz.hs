@@ -2,7 +2,7 @@ module Viz
   ( -- * Simplex visualization
     CredalLayer(..)
   , simplexSVG
-    -- * Diagram visualization
+    -- * ADD visualization
   , addSVG
     -- * HTML page
   , VizEntry(..)
@@ -105,8 +105,7 @@ simplexSVG (label1, label2, label3) layers = unlines $
               ++ "\" r=\"4\" fill=\"" ++ color ++ "\"/>"
             | (x,y) <- xys ]
 
--- | Generate an inline SVG of the compiled diagram, laid out top-to-bottom
---   with one terminal square per reachable outcome.
+-- | Generate an inline SVG of an ADD, laid out top-to-bottom.
 addSVG :: ADDManager
        -> Map.Map VarLabel String   -- ^ human-readable variable names
        -> Map.Map Int String        -- ^ outcome labels, by terminal index
@@ -164,7 +163,7 @@ addSVG mgr varNames outNames root =
       termPos = Map.fromList [ (t, x) | (t, x) <- centerRow terminals ]
       svgH    = termY + 55
 
-      -- Resolve a child to its (x,y) position
+      -- Resolve an ADD to its (x,y) position
       posOf :: ADD -> (Double, Double)
       posOf (ADDTerm t)   = (Map.findWithDefault (svgW/2) t termPos, termY)
       posOf (ADDRef nid)  = Map.findWithDefault (svgW/2, 0) nid nodePos
@@ -250,7 +249,7 @@ addSVG mgr varNames outNames root =
        ++ edgeAnnotations
        ++ ["</svg>"]
 
--- | An entry for the HTML page: title, source code, and diagram SVG.
+-- | An entry for the HTML page: title, source code, and ADD SVG.
 data VizEntry = VizEntry
   { veTitle  :: !String
   , veSource :: !String   -- ^ Haskell source snippet
@@ -289,7 +288,7 @@ htmlPage simplex entries extras = unlines $
   , "</style>"
   , "</head><body>"
   , "<h1>imp &mdash; imprecise probabilistic programming</h1>"
-  , "<p>Credal sets and diagram compilation for examples from"
+  , "<p>Credal sets and ADD compilation for examples from"
   , "  Liell-Cock &amp; Staton (POPL 2025), Figure 1.</p>"
   , ""
   , "<h2>Credal sets on the probability simplex</h2>"
@@ -298,9 +297,8 @@ htmlPage simplex entries extras = unlines $
   , "<div class=\"legend\">Dashed grid at 0.25 / 0.5 / 0.75 probability levels.</div>"
   , "</div></div>"
   , ""
-  , "<h2>Source &amp; diagram compilation</h2>"
-  , "<p class=\"legend\">Solid lines = hi (1) branch &nbsp; Dashed = lo (0) branch"
-  , "  &nbsp; <span style=\"color:#d32f2f\">Red &#x25cb;</span> = complemented edge</p>"
+  , "<h2>Source &amp; ADD compilation</h2>"
+  , "<p class=\"legend\">Solid lines = hi (1) branch &nbsp; Dashed = lo (0) branch</p>"
   , "<div class=\"row\">"
   ] ++
   concatMap (\(VizEntry title src svg) ->
@@ -335,7 +333,7 @@ vName varNames vl = case Map.lookup vl varNames of
   Just n  -> n
   Nothing -> "v" ++ show (unVarLabel vl)
 
--- | All internal node ids reachable from the given roots, each visited once.
+-- | All internal node ids reachable from the root, each visited once.
 collectNids :: ADDManager -> ADD -> [NodeId]
 collectNids mgr = Set.toList . go Set.empty
   where

@@ -1,7 +1,7 @@
--- | Tests the diagram manager and WMC algorithm.
+-- | Tests the ADD manager and WMC algorithm.
 module Test.Diagram (tests) where
 
-import Control.Monad.State.Strict (State, gets, runState)
+import Control.Monad.State.Strict (gets, runState)
 import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map.Strict as Map
@@ -26,7 +26,7 @@ is :: Terminal -> Terminal -> ProbS
 is t t' = if t == t' then one else zero
 
 -- | Run a manager action from an empty manager.
-runADD :: State ADDManager a -> a
+runADD :: ADDM a -> a
 runADD m = fst (runState m emptyManager)
 
 -- | A fresh variable choosing between two terminals.

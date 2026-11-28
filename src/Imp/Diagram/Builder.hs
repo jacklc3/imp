@@ -1,4 +1,4 @@
--- | Hash-consed ADD manager and the core diagram operations.
+-- | Hash-consed ADD manager and the core ADD operations.
 module Imp.Diagram.Builder
   ( ADDManager
   , nodeTable
@@ -7,7 +7,7 @@ module Imp.Diagram.Builder
   , emptyManager
   , newVar
   , mkNode
-    -- Diagram operations.
+    -- ADD operations.
   , substitute
   , collapse
   , reachable
@@ -37,10 +37,12 @@ emptyManager = ADDManager 0 IntMap.empty Map.empty 0
 -- | ADD-manager state monad.
 type ADDM = State ADDManager
 
--- | Allocate a fresh diagram variable.
+-- | Allocate a fresh ADD variable.
 newVar :: ADDM VarLabel
-newVar = state $ \mgr ->
-  (VarLabel (nextVarId mgr), mgr { nextVarId = nextVarId mgr + 1 })
+newVar = do
+  v <- VarLabel <$> gets nextVarId
+  modify' (\mgr -> mgr { nextVarId = nextVarId mgr + 1 })
+  return v
 
 -- | Hash-consed node creation.
 mkNode :: ADDNode -> ADDM ADD
@@ -59,21 +61,17 @@ mkNode node@(ADDNode _ lo hi)
                   }
           return (ADDRef nid)
 
--- | Replace each 'Outcome' terminal by a diagram; 'Reject' stays put.
---   Sound only when the substituted diagrams' variables sit below the
---   host's, which compilation guarantees by allocation order.
+-- | Replace each 'Outcome' terminal by an ADD whose variables are all below the host's.
 substitute :: IntMap ADD -> ADD -> ADDM ADD
 substitute subs = rebuild $ \t -> case t of
   Outcome i -> subs IntMap.! i
   Reject    -> ADDTerm Reject
 
--- | Relabel terminals and re-reduce.  Merging terminals restores the
---   canonical diagram of the coarser function, which structure-sensitive
---   readings like interval WMC depend on.
+-- | Relabel terminals and re-reduce.
 collapse :: (Terminal -> Terminal) -> ADD -> ADDM ADD
 collapse f = rebuild (ADDTerm . f)
 
--- | Rebuild a diagram bottom-up from a terminal replacement.
+-- | Rebuild an ADD bottom-up from a terminal replacement.
 rebuild :: (Terminal -> ADD) -> ADD -> ADDM ADD
 rebuild f = flip evalStateT IntMap.empty . go
   where

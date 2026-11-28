@@ -31,7 +31,7 @@ probWeights w = case w of
   Prob p   -> (ProbS (1 - p), ProbS p)
   Knight _ -> error "probWeights: Knights should have been conditioned away"
 
--- | Weights at one Knightian corner: each parameter fixed to 0 or 1.
+-- | Flips get Bernoulli branch pair. Knights are fixed by the corner.
 cornerWeights :: IntMap Bool -> Weight -> (ProbS, ProbS)
 cornerWeights corner w = case w of
   Prob p   -> (ProbS (1 - p), ProbS p)
@@ -43,8 +43,7 @@ bounds []     = error "No feasible probabilities"
 bounds (x:xs) = L.foldl' step (x, x) xs
   where step (!mn, !mx) y = (min mn y, max mx y)
 
--- | The outcome distribution at a corner given by Knightian index, or
---   Nothing when the corner has zero evidence probability.
+-- | The distribution at a corner, or Nothing if the corner is infeasible.
 distAt :: Ord a => Compiled a -> IntMap Bool -> Maybe (Map a Double)
 distAt c corner =
   let counts = wmcMarginal (cornerWeights corner) (cManager c) (cWeights c) (cRoot c)
@@ -77,16 +76,13 @@ credalVertices prog =
                  | (_, Knight i) <- IntMap.toList (cWeights c) ]
   in mapMaybe (distAt c) corners
 
--- | The outcome distribution at one Knightian corner by name, or Nothing
---   when the corner has zero evidence probability.  Every Knightian
---   variable must be assigned.
+-- | The distribution at a corner assigning every Knightian variable by name, or
+--   Nothing if the corner is infeasible.
 cornerMarginal :: Ord a => Compiled a -> Map String Bool -> Maybe (Map a Double)
-cornerMarginal c corner = distAt c (IntMap.fromList (map assign (Map.toList (cKnights c))))
-  where
-    assign (name, vl) = case cWeights c IntMap.! unVarLabel vl of
-      Knight i -> (i, Map.findWithDefault missing name corner)
-      Prob _   -> error "cornerMarginal: not a Knightian variable"
-      where missing = error ("cornerMarginal: no assignment for " ++ show name)
+cornerMarginal c corner =
+  distAt c (IntMap.fromList [ (i, corner Map.! name)
+                            | (name, vl) <- Map.toList (cKnights c)
+                            , Knight i <- [cWeights c IntMap.! unVarLabel vl] ])
 
 -- | Exact lower and upper probability of an event, by valuation enumeration.
 intervalProbability :: Ord a => Imp g a -> (a -> Bool) -> (Double, Double)

@@ -2,8 +2,7 @@
 
 ## Unreleased
 
-* Rename `Imp.BDD.*` to `Imp.Diagram.*`: the compiled structure is a
-  multi-terminal decision diagram, not a BDD.
+* Rename `Imp.BDD.*` to `Imp.Diagram.*`.
 * Compile to a single multi-terminal decision diagram: `compile` now returns
   a `Compiled` record with one diagram over all worlds, outcome terminals,
   and an explicit `Reject` terminal for evidence violation, so a Knightian

@@ -3,7 +3,7 @@
 Imprecise probabilistic programming via decision diagrams in Haskell.
 
 **Imp** is a domain-specific language for discrete probabilistic programs with *Knightian uncertainty*, where some probabilities are not precisely known.
-Programs compile to a multi-terminal decision diagram (an ADD) for inference via weighted model counting.
+Programs compile to multi-terminal decision diagrams (ADDs) for inference via weighted model counting.
 
 Unlike standard probabilistic programming, **Imp** computes *credal sets*.
 These are convex sets of distributions that capture all possibilities consistent with the specified uncertainty,
